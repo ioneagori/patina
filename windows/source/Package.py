@@ -8,10 +8,10 @@ import sys
 
 source=Path(sys.argv[1]).resolve()
 assert m.AMD64 and (source/'Patina.exe').is_file()
-product='{D44324A8-00E9-41B9-B4B0-BED31FDA2725}'
+product='{D8C76594-7108-4061-854E-53A131F18611}'
 upgrade='{BB3ABAC1-4894-4907-98EE-AD29FCAB1009}'
 name='Patina-Windows-x64.msi'
-db=m.init_database(name,schema,'Patina',product,'1.26.0','Patina')
+db=m.init_database(name,schema,'Patina',product,'1.27.0','Patina')
 def add(table,*rows):
     m.add_data(db,table,list(rows))
 def guid(s):
@@ -23,7 +23,7 @@ si.Persist()
 add('Property',('UpgradeCode',upgrade),('DefaultUIFont','Normal'),('INSTALLLEVEL','1'),('ARPNOMODIFY','1'),('SecureCustomProperties','PATINAOLD'))
 add('Icon',('Patina.ico',m.Binary(str(source/'Patina.ico'))))
 add('Property',('ARPPRODUCTICON','Patina.ico'))
-add('Upgrade',(upgrade,None,'1.26.0',None,1,None,'PATINAOLD'))
+add('Upgrade',(upgrade,None,'1.27.0',None,1,None,'PATINAOLD'))
 for table in sequence.tables:
     rows=getattr(sequence,table)
     if table=='InstallUISequence':
@@ -59,7 +59,7 @@ for directory in [app,folder(app,'app','Web','app'),folder(app,'source','Source'
     key='Key_'+directory.logical
     add('Component',(component,guid(component),directory.logical,260,None,key))
     add('FeatureComponents',('Player',component))
-    add('Registry',(key,1,r'Software\Patina\Install',directory.logical,'1.26.0',component))
+    add('Registry',(key,1,r'Software\Patina\Install',directory.logical,'1.27.0',component))
     directory.component=component
     for filename in names:
         fileid=directory.add_file(filename)

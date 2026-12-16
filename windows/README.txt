@@ -1,4 +1,4 @@
-﻿Patina  |  Windows 11 x64   1.26.0
+﻿Patina  |  Windows 11 x64   1.27.0
 
 왼쪽 위 점 심볼에서 Patterns를 열면 Focus, Overlay, Screen을 선택할 수 있습니다. 기본값은 Overlay 55%입니다. Intensity로 겹치는 입자의 효과를 조절하세요. 선택한 모드와 강도는 이 기기에 저장됩니다.
 

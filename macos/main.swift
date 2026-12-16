@@ -140,8 +140,19 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         guard test else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
-        view.evaluateJavaScript("document.querySelectorAll('#patterns button').length === 15 && !document.getElementById('upload') && !!document.getElementById('search')") { result, error in
-            if result as? Bool == true { print("Patina WKWebView loaded 15 patterns and the search form"); exit(0) }
+        let probe = """
+        (() => {
+          const canvas = document.getElementById('art');
+          if (!canvas.width || !canvas.height || window.__errors.length ||
+              document.querySelectorAll('#patterns button').length !== 15 ||
+              document.getElementById('upload') || !document.getElementById('search')) return false;
+          const gl = canvas.getContext('webgl2');
+          if (gl) return gl.getError() === gl.NO_ERROR && !gl.isContextLost() ? 'WebGL2' : false;
+          return canvas.getContext('2d') ? 'Canvas 2D' : false;
+        })()
+        """
+        view.evaluateJavaScript(probe) { result, error in
+            if let renderer = result as? String { print("Patina WKWebView loaded 15 patterns and the search form with",renderer); exit(0) }
             view.evaluateJavaScript("JSON.stringify([document.title, document.readyState, document.querySelectorAll('#patterns button').length, window.__errors, performance.getEntriesByType('resource').map(e=>[e.name,e.transferSize])])") { stats,_ in
                 print("::error::WebKit startup", stats ?? "failed")
                 exit(4)

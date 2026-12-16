@@ -27,7 +27,7 @@ export class Wash {
         sum[k]+=sign*(data[i]-paper);sum[k+1]+=sign*(data[i+1]-paper);sum[k+2]+=sign*(data[i+2]-paper);
       }
     }
-    const passes=cut==='haze'?6:3;
+    const passes=cut==='haze'?9:5;
     for(let n=0;n<passes;n++){
       for(let y=0;y<h;y++)for(let x=0;x<w;x++){
         const i=3*(y*w+x),l=x?i-3:i,r=x<w-1?i+3:i;
@@ -52,7 +52,8 @@ export class Wash {
     ctx.save();
     ctx.globalAlpha=opacity;ctx.globalCompositeOperation=dark?'screen':'multiply';
     ctx.imageSmoothingEnabled=true;
-    ctx.drawImage(layer,0,0,width,height);
+    // Each sample covers one full cell. Let the canvas clip the final partial cell.
+    ctx.drawImage(layer,0,0,w*side,h*side);
     ctx.restore();
   }
 }

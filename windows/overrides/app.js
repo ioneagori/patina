@@ -2,7 +2,7 @@ import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
 import { PatternDeck, Sections, mood } from './motion.js?v=22';
 import { parseLink, openPlayer } from './players.js?v=18';
-import { Artwork, families } from './art.js?v=25';
+import { Artwork, families } from './art.js?v=27';
 import { capture, Meter, emptyAudio, previewAudio } from './audio.js';
 import { searchCovers, getPalette, automaticCover } from './cover.js?v=21';
 

@@ -84,16 +84,51 @@ void main(){
  uv=vec2(gl_VertexID==1?2.:0.,gl_VertexID==2?2.:0.);
  gl_Position=vec4(uv*2.-1.,0.,1.);
 }`;
+// Reduce the premultiplied pigment layer by 4x4 using four bilinear samples.
+// Encode density with a square root to preserve faint edges in RGBA8.
+const reduceLight=`#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D pigmentMap;
+uniform float paper;
+in vec2 uv;
+out vec4 light;
+void main(){
+ vec2 d=1./vec2(textureSize(pigmentMap,0));
+ vec4 s=.25*(texture(pigmentMap,uv-d)+texture(pigmentMap,uv+d)
+             +texture(pigmentMap,uv+vec2(d.x,-d.y))+texture(pigmentMap,uv+vec2(-d.x,d.y)));
+ light=vec4(sqrt(abs(s.rgb-paper*s.a)),1.);
+}`;
+
+// Symmetric 13-tap Gaussian. Each off-centre fetch combines two neighbours.
+const blurLight=`#version 300 es
+precision highp float;
+precision highp sampler2D;
+uniform sampler2D source;
+uniform vec2 axis;
+in vec2 uv;
+out vec4 light;
+vec3 density(float offset){
+ vec3 value=texture(source,uv+axis*offset).rgb;
+ return value*value;
+}
+void main(){
+ vec3 sum=.19648255*density(0.);
+ sum+=.29690696*(density(1.411765)+density(-1.411765));
+ sum+=.09447040*(density(3.294118)+density(-3.294118));
+ sum+=.01038136*(density(5.176471)+density(-5.176471));
+ light=vec4(sqrt(sum),1.);
+}`;
 const finish=`#version 300 es
 precision highp float;
 precision highp sampler2D;
-uniform sampler2D pigmentMap,weightMap;
-uniform vec4 effects;
+uniform sampler2D pigmentMap,weightMap,lightMap;
+uniform vec3 effects;
 uniform vec3 paper;
 in vec2 uv;
 out vec4 color;
 void main(){
- vec4 raw=textureLod(pigmentMap,uv,0.);
+ vec4 raw=texelFetch(pigmentMap,ivec2(gl_FragCoord.xy),0);
  float a=raw.a;
  vec3 base=clamp(raw.rgb/max(a,.001),0.,1.);
  vec3 rgb=mix(paper,base,a);
@@ -112,8 +147,8 @@ void main(){
      rgb=mix(rgb,mix(paper,tone,opacity),weight);
    }
  }
- vec4 field=textureLod(pigmentMap,uv,effects.w);
- vec3 amount=abs(field.rgb-paper*field.a)*effects.z;
+ vec3 halo=texture(lightMap,uv).rgb;
+ vec3 amount=halo*halo*effects.z;
  float peak=max(amount.r,max(amount.g,amount.b));
  float dx=uv.x-.52;
  vec3 wash=amount*(.31+.69*exp(-9.*dx*dx))/(1.+1.275*peak);
@@ -152,10 +187,13 @@ class Particles {
  constructor(gl){
    this.gl=gl;this.canvas=gl.canvas;
    this.motion=program(gl,move,deposit,true);
+   this.reduce=program(gl,triangle,reduceLight);
+   this.blur=program(gl,triangle,blurLight);
+   this.lightTargets=[gl.createFramebuffer(),gl.createFramebuffer()];
    this.finish=program(gl,triangle,finish);
    this.target=gl.createFramebuffer();
    this.buffers=Array.from({length:4},()=>gl.createBuffer());
-   this.textures=Array.from({length:5},()=>gl.createTexture());
+   this.textures=Array.from({length:7},()=>gl.createTexture());
    this.vaos=[gl.createVertexArray(),gl.createVertexArray()];
    this.hist=new Float32Array(1024);
    this.colors=new Uint8Array(4096);
@@ -185,18 +223,46 @@ class Particles {
    }
    gl.bindBuffer(gl.ARRAY_BUFFER,null);gl.bindVertexArray(null);
    gl.bindFramebuffer(gl.FRAMEBUFFER,this.target);
-   const sizes=[[768,rows],[this.lineWidth,2],[1024,1],[w,h],[w,h]];
-   for(let i=0;i<5;i++){
+   const light=[this.lightWidth=Math.ceil(w/4),this.lightHeight=Math.ceil(h/4)];
+   const sizes=[[768,rows],[this.lineWidth,2],[1024,1],[w,h],[w,h],light,light];
+   for(let i=0;i<sizes.length;i++){
      gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,this.textures[i]);
-     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,i===3?gl.LINEAR_MIPMAP_LINEAR:gl.NEAREST);
-     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+     const filter=i===3||i>=5?gl.LINEAR:gl.NEAREST;
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+     gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
      for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
-     gl.texImage2D(gl.TEXTURE_2D,0,[gl.RGBA32F,gl.RG32F,gl.RGBA8,gl.RGBA8,gl.RGBA8][i],...sizes[i],0,i===1?gl.RG:gl.RGBA,i<2?gl.FLOAT:gl.UNSIGNED_BYTE,null);
-     if(i>=3)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i-3,gl.TEXTURE_2D,this.textures[i],0);
+     gl.texImage2D(gl.TEXTURE_2D,0,i===0?gl.RGBA32F:i===1?gl.RG32F:gl.RGBA8,...sizes[i],0,i===1?gl.RG:gl.RGBA,i<2?gl.FLOAT:gl.UNSIGNED_BYTE,null);
+     if(i===3||i===4)gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i-3,gl.TEXTURE_2D,this.textures[i],0);
    }
    gl.drawBuffers([gl.COLOR_ATTACHMENT0,gl.COLOR_ATTACHMENT1]);
    if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)this.failed=true;
+   for(let i=0;i<2;i++){
+     gl.bindFramebuffer(gl.FRAMEBUFFER,this.lightTargets[i]);
+     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,this.textures[i+5],0);
+     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)this.failed=true;
+   }
    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.viewport(0,0,w,h);
+ }
+ // These two quarter-size targets are allocated only when the canvas resizes.
+ diffuse(paper,haze){
+   const {gl,lightWidth:w,lightHeight:h,reduce,blur,lightTargets}=this;
+   gl.viewport(0,0,w,h);
+   gl.bindFramebuffer(gl.FRAMEBUFFER,lightTargets[0]);
+   gl.useProgram(reduce.p);
+   gl.uniform1i(reduce.u('pigmentMap'),3);
+   gl.uniform1f(reduce.u('paper'),paper);
+   gl.drawArrays(gl.TRIANGLES,0,3);
+
+   const spread=Math.max(.85,Math.min(1.5,Math.min(w,h)/177))*(haze?1.30:1);
+   gl.useProgram(blur.p);
+   for(let pass=0;pass<2;pass++){
+     gl.bindFramebuffer(gl.FRAMEBUFFER,lightTargets[1-pass]);
+     gl.uniform1i(blur.u('source'),5+pass);
+     gl.uniform2f(blur.u('axis'),pass?0:spread/w,pass?spread/h:0);
+     gl.drawArrays(gl.TRIANGLES,0,3);
+   }
+   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+   gl.viewport(0,0,this.canvas.width,this.canvas.height);
  }
  clear(dark){
    const gl=this.gl,c=dark?0:1;gl.clearColor(c,c,c,1);gl.clear(gl.COLOR_BUFFER_BIT);
@@ -254,13 +320,13 @@ class Particles {
    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,this.buffers[this.index]);
    gl.beginTransformFeedback(gl.POINTS);gl.drawArrays(gl.POINTS,0,art.grains.length/8);gl.endTransformFeedback();
    gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER,0,null);gl.bindVertexArray(null);gl.disable(gl.BLEND);
-   gl.bindFramebuffer(gl.FRAMEBUFFER,null);
-   gl.activeTexture(gl.TEXTURE3);gl.generateMipmap(gl.TEXTURE_2D);
+   const paper=art.dark?0:1;
+   this.diffuse(paper,cut==='haze');
    gl.useProgram(finish.p);
    gl.uniform1i(finish.u('pigmentMap'),3);gl.uniform1i(finish.u('weightMap'),4);
-   const paper=art.dark?0:1;
+   gl.uniform1i(finish.u('lightMap'),5);
    gl.uniform3f(finish.u('paper'),paper,paper,paper);
-   gl.uniform4f(finish.u('effects'),art.overlay,art.screen?1:0,(cut==='haze'?2.4:3.8)*softness,Math.log2(Math.max(3,Math.min(canvas.width,canvas.height)/135))+(cut==='haze'?1.9:1.45));
+   gl.uniform3f(finish.u('effects'),art.overlay,art.screen?1:0,(cut==='haze'?2.4:3.8)*softness);
    gl.drawArrays(gl.TRIANGLES,0,3);
    if(this.verify){this.failed=gl.getError()!==gl.NO_ERROR;this.verify=false}
  }
