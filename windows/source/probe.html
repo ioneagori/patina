@@ -1,0 +1,27 @@
+<!doctype html><title>Patina channel test</title><script type="module">
+import {Meter} from './audio.js';
+const meter=new Meter({sampleRate:44100},null,true,true);
+const host=window.chrome.webview;
+const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();
+const targets=[440,880,0];let i=0,n=0,streak=0;let last=0;
+g.gain.value=.006;
+o.frequency.value=440;o.connect(g).connect(a.destination);
+function send(s){host.postMessage('TEST '+s)}
+host.addEventListener('message',({data:m})=>{
+ if(m.error)return send('ERROR '+m.error);
+ const f=atob(m.bins);let best=0;
+ for(let j=1;j<f.length;j++)if(f.charCodeAt(j)>f.charCodeAt(best))best=j;
+ last=Math.round(best*44100/2048);
+ const frame=meter.read(performance.now(),m);
+ const match=i<2?frame.trace.some(v=>Math.abs(v)>.001)&&Math.abs(last-targets[i])<25 && m.rms>.00005:m.rms<.00002 && frame.level<.01;
+ streak=match?streak+1:0;
+ if(streak>=6){
+   i++;streak=0;
+   if(i===1)o.frequency.value=880;
+   if(i===2)o.stop();
+   if(i===3){host.postMessage('stop');send('PASS 440 Hz, 880 Hz, silence, '+n+' frames');}
+ }
+ if(++n>200)send('FAIL step '+i+' rms '+m.rms+' hz '+last+' state '+a.state);
+});
+a.resume().then(()=>{o.start();host.postMessage('play')}).catch(e=>send(e.message));
+</script>

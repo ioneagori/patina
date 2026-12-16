@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Watch music move through a field of particles, colored by the album cover. Listen to the player or microphone.">
+  <title>Patina — Music in Particles</title>
+  <link rel="stylesheet" href="./style.css?v=24">
+  <link rel="icon" href="data:,">
+</head>
+<body>
+  <div aria-hidden="true" id="glow"><i></i><i></i><i></i></div>
+  <canvas id="art" aria-label="A changing field of particles shaped by sound"></canvas>
+  <header>
+    <button id="help" aria-label="Patterns and appearance" title="Patterns and appearance"><span class="mark"></span></button>
+    <nav aria-label="Sound input">
+
+      <button id="link" aria-pressed="false">Music Link</button>
+      <button id="computer" aria-pressed="false">Computer Audio</button>
+      <button id="mic" aria-pressed="false">Microphone</button>
+      <button id="stop" class="icon" hidden aria-label="Stop all sources" title="Stop all sources"><span class="stop"></span></button>
+    </nav>
+  </header>
+  <div id="signal" hidden>
+    <div id="monitor" hidden><svg width="86" height="24" viewBox="0 0 86 24" aria-hidden="true"><path id="trace" d="M1 12H85" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span id="signalState">Listening</span></div>
+  </div>
+  <audio id="localAudio" hidden></audio>
+  <dialog id="tracks">
+    <button class="close" aria-label="Close">×</button>
+    <h1>On this device</h1>
+    <button class="primary" id="pick">Choose music files</button>
+    <input type="file" hidden id="soundFile" multiple accept="audio/*">
+    <p class="note">Select several files to play them in order. Register a single file for local recognition. MP3 tags and embedded artwork are read when available.</p>
+    <form id="details" hidden>
+      <label>Song title<input type="text" required maxlength="160" id="fileTitle"></label>
+      <label>Artist<input type="text" maxlength="160" id="fileArtist"></label>
+      <div class="actions"><button type="button" id="artPick">Choose a cover</button><img id="fileCover" alt="" hidden width="46" height="46"></div>
+      <input type="file" hidden id="newImage" accept="image/jpeg,image/png,image/webp">
+      <button class="primary" id="filePlay">Play file</button>
+      <button type="button" id="saveFile">Register on this device</button>
+    </form>
+    <p class="note" role="status" id="fileNote"></p>
+    <h2>Sound studies</h2>
+    <div id="samples"></div>
+    <h2>Registered tracks</h2>
+    <p class="note">Only fingerprints, track details, colors and small covers are stored in this browser. The audio stays in your file. Live matching starts after about 12 seconds.</p>
+    <div id="registered"></div>
+    <button id="clearFiles" hidden>Remove all registered tracks</button>
+  </dialog>
+
+  <dialog id="links">
+    <button class="close" aria-label="Close">×</button>
+    <h1>Music link</h1>
+    <form id="loadLink">
+      <label>YouTube, YouTube Music or SoundCloud<textarea id="address" rows="2" inputmode="url" maxlength="12000" required placeholder="Paste a playlist, track, or one YouTube video per line" autocomplete="off" spellcheck="false"></textarea></label>
+      <p class="note">Press Play to analyze the sound from this player on your PC. No microphone or tab sharing is needed. Muting the player also silences the waveform.</p>
+      <p class="note">The player connects to your music service. Track details may be sent to MusicBrainz for artwork.</p>
+      <p class="note" role="status" id="linkError"></p>
+      <button class="primary">Load player</button>
+    </form>
+    <div class="actions"><button id="unlink" hidden>Remove player</button></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <footer>
+    <aside hidden id="dock" aria-label="Music player"><div id="player"></div></aside>
+    <div class="nowPlaying">
+    <button id="compact" hidden title="Stop the video and keep a tiny cover" aria-label="Stop video and keep cover"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h5v5M12 12l-5 5"/></svg>Cover only</button>
+    <button id="track" title="Find a song or change the cover">
+      <img hidden id="cover" alt="">
+      <span id="title">No Track</span>
+      <span id="status" role="status"></span>
+    </button>
+    <button class="icon" id="find" title="Find a song or change the cover" aria-label="Find a song or change the cover">
+      <svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+    </button>
+    </div>
+    <meter id="level" hidden min="0" max="1" value="0" aria-label="Input level"></meter>
+    <div id="transport" role="group" aria-label="Playback">
+      <button class="icon" id="prev" aria-label="Previous track" title="Previous track"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path fill="currentColor" d="M18 5 8 12l10 7Z"/></svg></button>
+      <button class="icon" id="play" aria-label="Play" title="Play"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M7 4v16l13-8Z"/></svg></button>
+      <button class="icon" id="next" aria-label="Next track" title="Next track"><svg viewBox="0 0 24 24"><path d="M18 5v14"/><path fill="currentColor" d="M6 5v14l10-7Z"/></svg></button>
+      <div id="sound">
+        <button class="icon" id="mute" aria-label="Mute" title="Mute"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path id="speaker" d="M16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>
+        <input type="range" id="volume" aria-label="Volume" min="0" max="100" value="72">
+      </div>
+    </div>
+    <input type="range" id="seek" hidden min="0" max="1000" value="0" aria-label="Playback position">
+    <div class="tools">
+      <button class="icon" id="pause" aria-label="Pause motion" title="Pause motion">
+        <svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16" stroke-width="2.4"/></svg>
+      </button>
+      <button class="icon" id="shuffle" aria-label="New pattern" title="New pattern">
+        <svg viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.7-1.6 5-3.4M14 9.3C15.4 7 16.8 6 18.6 6H21m-3-3 3 3-3 3"/></svg>
+      </button>
+      <button id="palette" title="Choose album cover" aria-label="Choose album cover"></button>
+      <button class="icon" id="fullscreen" aria-label="Full screen" title="Full screen">
+        <svg viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"/></svg>
+      </button>
+    </div>
+  </footer>
+  <dialog id="input">
+    <button class="close" aria-label="Close">×</button>
+    <h1 id="inputTitle"></h1>
+    <p id="guide"></p>
+    <section id="routing" hidden>
+      <div class="routes"><button type="button" id="room">Use microphone</button><button type="button" id="devices">Choose audio input</button></div>
+      <p id="deviceNote" class="note" role="status">For sound without tab sharing, use Stereo Mix or a loopback device if available. Listing inputs briefly requests microphone access. Your browser may show an audio indicator.</p>
+      <label id="deviceLabel" hidden>Audio source<select id="device"><option value="">Share a tab or screen</option></select></label>
+    </section>
+    <p class="note">Sound stays on this device. Changes in rhythm and tone guide the colors and pattern. Match registered tracks and three built-in studies when listening without a link. Press Microphone again to stop listening. A manual cover stays until you stop listening.</p>
+    <label class="option"><input id="recognition" type="checkbox" checked> Match tracks on this device</label>
+    <p class="note" id="shareNote">Optional tab sharing shows a browser bar. Choose the tab playing music and enable “Share tab audio”.</p>
+    <button id="start" class="primary">Start listening</button>
+  </dialog>
+  <dialog id="about">
+    <button class="close" aria-label="Close">×</button>
+    <h1>Patterns</h1>
+    <div id="looks"><label><input type="checkbox" id="ambient">Cover gradient</label><label><input type="checkbox" id="dark">Dark mode</label></div>
+    <div id="blends" role="group" aria-label="Particle blending">
+      <button type="button" data-blend="focus">Focus</button>
+      <button type="button" data-blend="overlay" aria-pressed="true">Overlay</button>
+      <button type="button" data-blend="screen">Screen</button>
+    </div>
+    <label id="strengthLine" for="strength">Intensity <input id="strength" type="range" min="0" max="100" value="55"><output for="strength" id="strengthValue">55%</output></label>
+    <p class="note">Choose a form for this track. Auto rotation uses all 15 patterns before repeating.</p>
+    <div id="patterns" role="group" aria-label="Visual patterns"></div>
+    <details><summary>About Patina</summary>
+    <p>Select the track name, then Files, to play a song or try a short study. Register a track to recognize it later with this browser. For a microphone test, play the same study from another device.</p>
+    <p>Use the bottom controls for playback and volume. In preview, Play starts the first sound study. Use Music Link to play a YouTube playlist or SoundCloud set. Each new item creates a new pattern. Colors come from matching artwork, the video thumbnail, or a generated palette.</p>
+    <p>Live audio follows the player output. Protected or silent tracks may show No signal. Use a local audio file to try another source.</p>
+    <p>Live audio shapes the pattern. The first few seconds of sound guide the choice of form. Bass widens the folds, held notes draw longer curves and high notes loosen individual grains.</p>
+    <p>Use shuffle for a new variation. Select the song or palette to change the artwork. Hover over a swatch to see how much of the image it covers.</p>
+    <p class="note">The opening preview moves freely. Live analysis runs on your device. Cover search uses MusicBrainz and Cover Art Archive. Select the square to stop listening and close the player.</p>
+  </details>
+  </dialog>
+  <dialog id="library">
+    <button class="close" aria-label="Close">×</button>
+    <h1>Song &amp; cover</h1>
+    <form id="search">
+      <label>Song title<input type="text" id="song" placeholder="Song title" maxlength="160" required></label>
+      <label>Artist<input type="text" id="artist" placeholder="Optional" maxlength="160"></label>
+      <button class="primary">Search covers</button>
+    </form>
+    <div class="actions">
+      <button id="files" title="Files and local library" aria-label="Files and local library"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linejoin="round"><path d="M2 6q0-2 2-2h6l2 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2Z"/><path d="M2 10h20"/></svg><span>Files</span></button>
+    </div>
+    <p id="message" role="status" class="note"></p>
+    <div id="results"></div>
+  </dialog>
+  <script type="module" src="./app.js?v=26"></script>
+</body>
+</html>
+
