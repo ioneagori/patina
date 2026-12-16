@@ -78,6 +78,14 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         bar.addItem(withTitle: "Window", action: nil, keyEquivalent: "").submenu = windows
         NSApp.mainMenu = bar
         let cfg = WKWebViewConfiguration()
+        if test {
+            let watch = """
+                window.__errors = []
+                window.addEventListener('error', e => __errors.push([e.message, e.filename, e.lineno, e.target?.src]), true)
+                window.addEventListener('unhandledrejection', e => __errors.push(String(e.reason)))
+                """
+            cfg.userContentController.addUserScript(WKUserScript(source: watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
         web = WKWebView(frame: .zero, configuration: cfg)
@@ -131,9 +139,14 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
     }
     func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
         guard test else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
         view.evaluateJavaScript("document.querySelectorAll('#patterns button').length === 15 && !document.getElementById('upload') && !!document.getElementById('search')") { result, error in
             if result as? Bool == true { print("Patina WKWebView loaded 15 patterns and the search form"); exit(0) }
-            exit(4)
+            view.evaluateJavaScript("JSON.stringify([document.title, document.readyState, document.querySelectorAll('#patterns button').length, window.__errors, performance.getEntriesByType('resource').map(e=>[e.name,e.transferSize])])") { stats,_ in
+                print("::error::WebKit startup", stats ?? "failed")
+                exit(4)
+            }
+        }
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
