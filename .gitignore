@@ -1,0 +1,10 @@
+build/
+dist/
+.DS_Store
+*.user
+*.pdb
+*.exe
+*.dll
+*.msi
+*.zip
+*.pkg

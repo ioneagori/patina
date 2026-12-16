@@ -1,0 +1,22 @@
+name: macOS universal
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['macos/**', 'web/**', 'assets/**', '.github/workflows/mac.yml']
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash macos/build.sh --test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: patina-macos
+          path: dist/Patina-macOS-universal.pkg
+          if-no-files-found: error
