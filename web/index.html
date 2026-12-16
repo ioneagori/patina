@@ -6,6 +6,7 @@
   <meta name="description" content="Watch music move through a field of particles, colored by the album cover. Listen to a tab or microphone.">
   <title>Patina — Music in Particles</title>
   <link rel="stylesheet" href="./style.css?v=24">
+  <link rel="stylesheet" href="./playlist.css?v=28">
   <link rel="icon" href="data:,">
 </head>
 <body>
@@ -55,6 +56,7 @@
       <label>YouTube, YouTube Music or SoundCloud<textarea id="address" rows="2" inputmode="url" maxlength="12000" required placeholder="Paste a playlist, track, or one YouTube video per line" autocomplete="off" spellcheck="false"></textarea></label>
       <p class="note">Loading a link disconnects previous audio inputs. Motion preview follows playback time without using a microphone or sharing a tab. It does not measure the song’s waveform.</p>
       <p class="note">The player connects to your music service. Track details may be sent to MusicBrainz for artwork.</p>
+      <div class="reader"></div>
       <p class="note" role="status" id="linkError"></p>
       <button class="primary">Load player</button>
     </form>
@@ -86,6 +88,7 @@
     </div>
     <input type="range" id="seek" hidden min="0" max="1000" value="0" aria-label="Playback position">
     <div class="tools">
+      <button class="icon" id="queueButton" title="Playlist" aria-label="Playlist" aria-expanded="false" aria-controls="sheet"><svg viewBox="0 0 24 24"><path d="M3 5h18M3 11h12M3 17h8"/><path d="M16 14v7l6-3.5Z" fill="currentColor"/></svg></button>
       <button class="icon" id="pause" aria-label="Pause motion" title="Pause motion">
         <svg viewBox="0 0 24 24"><path d="M8 4v16M16 4v16" stroke-width="2.4"/></svg>
       </button>
@@ -97,6 +100,38 @@
         <svg viewBox="0 0 24 24"><path d="M3 9V3h6M15 3h6v6M3 15v6h6M15 21h6v-6"/></svg>
       </button>
     </div>
+    <section id="sheet" inert aria-label="Playlist" aria-hidden="true">
+      <button class="icon" id="collapse" title="Close playlist" aria-label="Close playlist"><svg viewBox="0 0 24 24"><path d="m5 9 7 6 7-6"/></svg></button>
+      <div id="playingColumn">
+        <div id="sleeve">
+          <div id="artSlot"><img id="largeCover" hidden alt=""></div>
+        </div>
+        <div id="caption">
+          <div><div id="songName"></div><div id="byline"></div></div>
+          <button id="inks" title="Search covers" aria-label="Search covers"></button>
+        </div>
+        <div id="timeline"><span>0:00</span><input type="range" id="scrub" min="0" max="1000" value="0" aria-label="Seek"><span>0:00</span></div>
+        <div id="controls">
+          <button class="icon" id="mixList" title="Shuffle queue" aria-label="Shuffle queue"><svg viewBox="0 0 24 24"><path d="M3 6h2c6 0 7 12 13 12h3m-3-3 3 3-3 3M3 18h2c2 0 3.7-1.6 5-3.4M14 9.3C15.4 7 16.8 6 18.6 6H21m-3-3 3 3-3 3"/></svg></button>
+          <button class="icon" id="back" aria-label="Previous track"></button>
+          <button class="icon" id="toggle" aria-label="Play"></button>
+          <button class="icon" id="forward" aria-label="Next track"></button>
+          <button class="icon" id="repeat" title="Repeat queue" aria-label="Repeat queue" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="m15 2 3 3-3 3M3 12V9q0-4 4-4h11m-9 17-3-3 3-3m12-4v3q0 4-4 4H6"/></svg></button>
+        </div>
+      </div>
+      <div id="lineup">
+        <div id="listHead"><h2>Playlist</h2><span id="count"></span>
+          <button id="addTrack"><span aria-hidden="true">＋</span> Add track</button><button id="editList" aria-pressed="false">Edit</button>
+        </div>
+        <form id="appendForm" hidden>
+          <textarea id="moreLinks" aria-label="YouTube or SoundCloud links" rows="2" required maxlength="12000" placeholder="Paste a playlist or song link, or one YouTube link per line"></textarea>
+          <div class="reader"></div>
+          <div class="submitRow"><span role="status"></span><button type="button" id="cancelAdd">Cancel</button><button class="primary">Add</button></div>
+        </form>
+        <div id="rows" role="list" aria-label="Playback order"></div>
+        <div id="queueNote" role="status"></div>
+      </div>
+    </section>
   </footer>
   <dialog id="input">
     <button class="close" aria-label="Close">×</button>
@@ -147,7 +182,7 @@
     <p id="message" role="status" class="note"></p>
     <div id="results"></div>
   </dialog>
-  <script type="module" src="./app.js?v=27"></script>
+  <script type="module" src="./app.js?v=28"></script>
 </body>
 </html>
 

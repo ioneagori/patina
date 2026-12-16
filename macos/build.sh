@@ -19,7 +19,7 @@ codesign --force --sign - --timestamp=none "$app"
 codesign --verify --strict --verbose "$app"
 if [[ "${1:-}" == "--test" ]]; then "$exe" --smoke-test; fi
 pkg=dist/Patina-macOS-universal.pkg
-pkgbuild --component "$app" --install-location /Applications --identifier io.github.ioneagori.patina --version 1.27.0 "$pkg"
+pkgbuild --component "$app" --install-location /Applications --identifier io.github.ioneagori.patina --version 1.28.0 "$pkg"
 pkgutil --payload-files "$pkg" > "$work/files"
 grep 'Patina.app/Contents/Resources/Patina.icns' "$work/files"
 grep 'Patina.app/Contents/MacOS/Patina' "$work/files"

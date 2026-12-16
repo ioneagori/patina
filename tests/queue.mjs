@@ -1,0 +1,34 @@
+import {Queue,links} from '../web/queue.js';
+import assert from 'node:assert/strict';
+
+const q=new Queue(), signal=new AbortController().signal;
+const ids=['aaaaaaaaaaa','bbbbbbbbbbb','aaaaaaaaaaa'];
+const watch='https://music.youtube.com/watch?v=bbbbbbbbbbb&list=PL1234567890';
+const result=await links(watch,null,signal,async list=>{
+  assert.equal(list,'PL1234567890');return ids;
+});
+assert.equal(result.at,1);
+const repeat=await links(watch.replace('bbbbbbbbbbb','aaaaaaaaaaa')+'&index=3',null,signal,async()=>ids);
+assert.equal(repeat.at,2);
+q.reset(result.entries,result.at);
+const current=q.active;
+assert.equal(q.items.length,3);
+assert.notEqual(q.items[0],q.items[2]);
+q.move(q.items[0],2);
+assert.equal(q.index,0);
+assert.equal(q.active,current);
+q.items[1].failed=true;
+assert.equal(q.next(),q.items[2]);
+q.shuffle();
+assert.equal(q.active,current);
+q.loop=true;
+for(const item of q.items)item.failed=true;
+assert.equal(q.next(),null);
+assert.equal(q.next(-1),null);
+const fallback=await links(watch,null,signal,async()=>[]);
+assert.equal(fallback.entries.length,1);
+assert.ok(fallback.warning);
+await assert.rejects(links('https://youtube.com/playlist?list=PL1234567890',null,signal,async()=>[]));
+assert.equal((await links('https://youtu.be/aaaaaaaaaaa\nhttps://youtu.be/bbbbbbbbbbb',null,signal)).entries.length,2);
+await assert.rejects(links('https://youtu.be/aaaaaaaaaaa',null,AbortSignal.abort()));
+console.log('Queue tests passed');

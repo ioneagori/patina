@@ -19,10 +19,11 @@ export function parseLink(raw) {
     const id = host === 'youtu.be' ? path[0] : ['shorts','live','embed'].includes(path[0]) ?
       path[1] : url.searchParams.get('v');
     const list = url.searchParams.get('list');
+    const index=Number(url.searchParams.get('index'));
     const valid = /^[\w-]{11}$/.test(id || '');
     const playlist = /^[\w-]{10,100}$/.test(list || '') && !/^RD/.test(list);
     if (!valid && !playlist && list && /^RD/.test(list)) throw Error('YouTube Mix is personalized. Use a public playlist or paste individual video links.');
-    if (valid || playlist) return {type:'YouTube', id:valid ? id : '', list:playlist ? list : '', mix:!!list && !playlist};
+    if (valid || playlist) return {type:'YouTube', id:valid ? id : '', list:playlist ? list : '', mix:!!list && !playlist,...(playlist&&Number.isSafeInteger(index)&&index>0?{index:index-1}:{})};
     throw Error('Use a YouTube video link or a public playlist.');
   }
   if (host === 'api.soundcloud.com' && /^(tracks|playlists)$/.test(path[0]) && /^\d+$/.test(path[1]))
@@ -77,9 +78,12 @@ export function openPlayer(source, container, emit, sync) {
     lastArtist = info.artist;
     lastState = playing;
   };
-  const error = () => {
+  let failed=false, ended=false;
+  const error = (event) => {
+    if(failed||disposed)return;
+    failed=true;clearInterval(timer);
     clearTimeout(watchdog);
-    if (!disposed) emit({error:'Player unavailable. Try a public, embeddable track or playlist.'});
+    if (!disposed) emit({code:event?.data,error:'Player unavailable. Try a public, embeddable track or playlist.'});
   };
   library(source.type).then(()=>{
     if (disposed) return;
@@ -89,12 +93,17 @@ export function openPlayer(source, container, emit, sync) {
     watchdog = setTimeout(error,18000);
     if (yt) {
       const update = (p) => {
-        if (disposed || !p?.getPlayerState) return;
+        if (disposed || failed || !p?.getPlayerState) return;
         const state = p.getPlayerState();
         const ids = p.getPlaylist?.();
         const index = p.getPlaylistIndex?.() ?? -1;
         sync({volume:p.isMuted?.() ? 0 : p.getVolume?.(),position:p.getCurrentTime?.(),
           duration:p.getDuration?.(), index, count:ids?.length || 1});
+        if (state === 0) {
+          if(!ended){ended=true;lastState=false;sync({ended:true})}
+          return;
+        }
+        if(state===1)ended=false;
         if (state === 3) return;
         const data = p.getVideoData?.() || {};
         const id = data.video_id || ids?.[index] || source.id;
@@ -114,7 +123,7 @@ export function openPlayer(source, container, emit, sync) {
         width:'100%',height:'100%',...(listOnly ? {} : {videoId:source.id,playerVars:vars}),
         events:{
           onReady:e=>{
-            if (disposed) return;
+            if (disposed||failed) return;
             clearTimeout(watchdog);
             ready = true;
             sync({ready:true});
@@ -123,8 +132,8 @@ export function openPlayer(source, container, emit, sync) {
               if(index>0)e.target.playVideoAt(index);
               else e.target.playVideo();
               if(position>0)e.target.seekTo(position,true);
-            }else update(e.target);
-            timer = setInterval(()=>update(e.target),450);
+            }else {update(e.target);if(source.autoplay&&!disposed&&!failed)e.target.playVideo();}
+            if(!disposed&&!failed)timer = setInterval(()=>update(e.target),450);
           },
           onStateChange:e=>update(e.target), onAutoplayBlocked:()=>sync({blocked:true}), onError:error
         }
@@ -155,16 +164,17 @@ export function openPlayer(source, container, emit, sync) {
         clearTimeout(watchdog);
         player.getSounds(songs=>sync({count:songs.length}));
         update(false);
+        if(source.autoplay)player.play();
       });
       player.bind(Widget.Events.PLAY_PROGRESS, e=>sync({position:e.currentPosition/1000}));
       player.bind(Widget.Events.PLAY,()=>update(true));
       player.bind(Widget.Events.PAUSE,()=>update(false));
-      player.bind(Widget.Events.FINISH,()=>update(false));
-      player.bind(Widget.Events.ERROR,error);
+      player.bind(Widget.Events.FINISH,()=>{update(false);sync({ended:true})});
+      player.bind(Widget.Events.ERROR,()=>error({data:'track'}));
     }
   }).catch(error);
   function command(action,value) {
-    if(disposed || !ready)return;
+    if(disposed || failed || !ready)return;
     switch(action) {
       case 'play': yt ? player.playVideo() : player.play();break;
       case 'pause': yt ? player.pauseVideo() : player.pause();break;
@@ -187,4 +197,55 @@ export function openPlayer(source, container, emit, sync) {
     container.replaceChildren();
   }
   return {dispose,command};
+}
+
+// A separate, visible, cued-only iframe reads the public list. The playing
+// iframe remains mounted, so an import cannot interrupt the current track.
+export async function readPlaylist(list,box,signal){
+  await library('YouTube');
+  if(signal.aborted)throw new DOMException('Cancelled','AbortError');
+  return new Promise((resolve,reject)=>{
+    const mount=document.createElement('iframe');
+    mount.title='YouTube playlist preview';
+    mount.width='100%';mount.height='200';
+    mount.src='https://www.youtube.com/embed/videoseries?'+new URLSearchParams({
+      enablejsapi:1,list,origin:location.origin,playsinline:1,autoplay:0
+    });
+    box.replaceChildren(mount);
+    let p,interval,deadline,last='',stable=0,done=false;
+    const abort=()=>finish(null,new DOMException('Cancelled','AbortError'));
+    function finish(ids,err){
+      if(done)return;
+      done=true;
+      clearTimeout(deadline);clearInterval(interval);
+      signal.removeEventListener('abort',abort);
+      p?.destroy?.();mount.remove();
+      if(ids?.length)resolve(ids);
+      else reject(err||Error('Playlist unavailable. Use a public playlist or paste individual links.'));
+    }
+    function check(target){
+      if(done)return;
+      const ids=target?.getPlaylist?.()?.filter(id=>typeof id==='string'&&/^[\w-]{11}$/.test(id));
+      if(!ids?.length)return;
+      const sig=ids.join(',');
+      if(sig!==last){last=sig;stable=Date.now()}
+      if(Date.now()-stable>350)finish(ids);
+    }
+    signal.addEventListener('abort',abort,{once:true});
+    deadline=setTimeout(()=>finish(last?last.split(','):null),12500);
+    try{
+      p=new window.YT.Player(mount,{events:{
+        onReady:e=>{
+          if(done)return;
+          check(e.target);
+          setTimeout(()=>{
+            if(!done&&!last)e.target.cuePlaylist?.({listType:'playlist',list});
+          },1200);
+        },
+        onStateChange:e=>{if(e.data===1)e.target.pauseVideo();check(e.target)},
+        onError:e=>{check(e.target);if(!last&&e.data===153)finish(null)}
+      }});
+      interval=setInterval(()=>check(p),180);
+    }catch(err){finish(null,err)}
+  });
 }

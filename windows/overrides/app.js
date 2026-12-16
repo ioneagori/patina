@@ -1,7 +1,11 @@
 import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
 import { PatternDeck, Sections, mood } from './motion.js?v=22';
-import { parseLink, openPlayer } from './players.js?v=18';
+import { openPlayer } from './players.js?v=28';
+import {Queue,links} from './queue.js?v=28';
+import {createSheet} from './sheet.js?v=28';
+const playlist=new Queue();
+let panel;
 import { Artwork, families } from './art.js?v=27';
 import { capture, Meter, emptyAudio, previewAudio } from './audio.js';
 import { searchCovers, getPalette, automaticCover } from './cover.js?v=21';
@@ -110,6 +114,7 @@ function setColors(colors) {
   });
   palette.title=colors.weights?labels.join('\n'):'Choose album cover';
   art.setPalette(colors);
+  panel?.now(current,colors);
   forceFrame = true;
 }
 
@@ -127,6 +132,7 @@ function track(info, state) {
   else $('cover').removeAttribute('src');
   $('title').textContent = [info.title,info.artist].filter(Boolean).join(' · ') || 'No Track';
   $('status').textContent = state;
+  panel?.now(current,currentColors);
 }
 
 $('cover').onerror = () => $('cover').hidden = true;
@@ -326,7 +332,7 @@ function unlink(resume=true) {
     track({},'');
   }
 }
-function release() { unlink(false); stopAudio(); coverSearch?.abort(); setColors(previewColors); }
+function release() { playlist.reset(); unlink(false); stopAudio(); panel?.render(); coverSearch?.abort(); setColors(previewColors); }
 document.addEventListener('visibilitychange',()=>{
   if(document.hidden && listening && !listening.player) stopAudio();
 });
@@ -371,6 +377,7 @@ async function linkedCover(session, info) {
     if (signal.aborted || session.manual || linked !== session || session.key !== info.key) return;
     setColors(result.colors);
     session.artwork=result.cover;
+    if(result.cover)session.entry.info.cover=result.cover;
     session.locked=label==='Cover match'||(label!=='Generated' && session.hasArtist && session.hasTitle);
     session.label = label;
     track({...info, cover:result.cover},'');
@@ -404,12 +411,15 @@ function onItem(session, info) {
     track({title:session.type},'');
     session.key = null;
     updateStatus();
-    notify(info.error);
+    if(info.code===153||!info.code){session.wantsPlay=false;notify(info.error)}
+    else failEntry(session.entry,session.wantsPlay);
     return;
   }
   const changed = session.key !== info.key;
   session.error = false;
   session.playing = info.playing;
+  if(info.playing){session.wantsPlay=true;session.started=true}
+  else if(session.started)session.wantsPlay=false;
   if (changed || (!session.manual && ((!session.hasTitle && info.title) || (!session.hasArtist && info.artist)))) {
     if (changed) {
       session.key = info.key;
@@ -423,7 +433,8 @@ function onItem(session, info) {
     session.hasTitle = !!info.title;
     session.hasArtist = !!info.artist;
     if(!session.locked)session.label = 'Finding colors…';
-    const details = {...info, title:info.title || session.type};
+    const details = {...info, title:info.title || session.entry.info.title || session.type};
+    if(info.title)Object.assign(session.entry.info,{title:info.title,artist:info.artist,cover:info.cover});
     track({...details,cover:session.artwork},'');
     if(!session.locked)linkedCover(session,details);
   }
@@ -436,27 +447,36 @@ $('link').onclick = () => {
   $('address').focus();
   $('address').select();
 };
-$('unlink').onclick = () => { unlink(); $('links').close(); };
-$('loadLink').onsubmit = event => {
+$('unlink').onclick = () => { playlist.reset(); unlink(); panel.render(); $('links').close(); };
+let pendingLinks;
+$('links').addEventListener('close',()=>{
+  pendingLinks?.abort();
+  pendingLinks=null;
+  $('loadLink').querySelector('.primary').disabled=false;
+});
+$('loadLink').onsubmit = async event => {
   event.preventDefault();
-  let source;
-  try { source = parseLink($('address').value.trim()); }
-  catch (e) { $('linkError').textContent = e.message; return; }
-  // Keep link playback independent of any previous live input. This also
-  // invalidates capture requests and file loads that are still pending.
-  unlink(false);
-  stopAudio();
-  clearTimeout(notice);
-  $('toast').hidden = true;
-  $('links').close();
-  $('dock').hidden = true;
-  $('link').setAttribute('aria-pressed','true');
-  $('stop').hidden = false;
-  mode = 'link';
-  const session = linked = {type:source.type, playing:false};
-  track({title:source.type},'Loading player…');
-  if (source.mix) notify('This Mix opens as a single video. Use a public playlist to follow track changes.');
-  attachPlayer(session,source);
+  if(pendingLinks)return;
+  pendingLinks=new AbortController();
+  const {signal}=pendingLinks;
+  const form=$('loadLink');
+  form.querySelector('.primary').disabled=true;
+  $('linkError').textContent='Reading links…';
+  try{
+    const {entries,at,warning}=await links($('address').value,form.querySelector('.reader'),signal);
+    if(signal.aborted||!$('links').open)return;
+    $('linkError').textContent='';
+    $('links').close();
+    clearTimeout(notice);
+    $('toast').hidden=true;
+    startQueue(entries,at,false);
+    if(warning)notify(warning);
+  }catch(e){
+    if(signal.aborted)return;
+    $('linkError').textContent=e.message;
+    pendingLinks=null;
+    form.querySelector('.primary').disabled=false;
+  }
 };
 
 function monitor(session) {
@@ -520,6 +540,7 @@ async function start(source) {
     }
     const audio = new MediaStream(stream.getAudioTracks());
     const meter = new Meter(context, audio, source === 'computer');
+    if(!linked){playlist.reset();panel.render()}
     stopAudio();
     director.reset();
     if(!linked)art.listeningIn=true;
@@ -900,9 +921,7 @@ for(const [i,item] of studies.entries()){
   $('samples').append(b);
 }
 
-async function playFile(file,info,queue,index){
-  unlink(false);
-  stopAudio();
+async function playFile(file,info,entry,autoplay){
   coverSearch?.abort();
   $('tracks').close();
   const player=$('localAudio').cloneNode(false);
@@ -915,7 +934,7 @@ async function playFile(file,info,queue,index){
   const gain=context.createGain();
   gain.gain.value=volume/100;
   meter.input.connect(gain).connect(context.destination);
-  const session=listening={context,meter,frame:meter.frame,player,url,queue,index,gain};
+  const session=listening={context,meter,frame:meter.frame,player,url,entry,gain,wantsPlay:autoplay};
   renderTransport();
   mode='file';
   $('stop').hidden=false;
@@ -929,13 +948,18 @@ async function playFile(file,info,queue,index){
   player.onended=()=>{
     if(session!==listening)return;
     $('status').textContent='Ended';
-    if(index+1<queue.length)startQueue(queue,index+1);
+    skip(1);
   };
-  player.onplay=()=>{if(session===listening)$('status').textContent=info.id?'Study':'Local file';};
+  player.onplay=()=>{session.wantsPlay=true;if(session===listening)$('status').textContent=info.id?'Study':'Local file';};
   player.onpause=()=>{if(session===listening)$('status').textContent='Paused';};
   // A local track without artwork keeps its generated palette until track change.
+  player.onerror=()=>{if(session===listening)failEntry(entry,session.wantsPlay)};
+  if(!autoplay){$('status').textContent='Press play';return}
   try{await Promise.all([context.resume(),player.play()]);}
-  catch{if(session===listening){stopAudio();notify('Cannot play this file. Try an MP3 or WAV file.');}}
+  catch(e){if(session===listening){
+    if(e.name==='NotAllowedError')notify('Press play to resume.');
+    else failEntry(entry,true);
+  }}
 }
 
 function matchResult(session,id){
@@ -989,7 +1013,15 @@ $('compact').onclick=()=>{
 function attachPlayer(session,source) {
   session.source=source;
   const sync=data=>{
-    if(session!==linked)return;
+    if(session!==linked||session.compact||session.source!==source)return;
+    if(data.ended){
+      if(nativeStep(1))return;
+      session.playing=session.wantsPlay=false;
+      if(playlist.next())skip(1);
+      else updateStatus();
+      return;
+    }
+    if(data.blocked)session.wantsPlay=false;
     if(data.blocked)notify('Playback blocked. Press Play again or use the small player.');
     Object.assign(session,data);
     if(data.ready)updateStatus();
@@ -1006,7 +1038,7 @@ function attachPlayer(session,source) {
   };
   $('dock').hidden=false;
   $('dock').classList.toggle('sound',source.type==='SoundCloud');
-  const player=openPlayer(source,$('player'),info=>onItem(session,info),sync);
+  const player=openPlayer(source,$('player'),info=>{if(session.source===source&&!session.compact)onItem(session,info)},sync);
   session.command=player.command;
   session.dispose=player.dispose;
   renderTransport();
@@ -1037,10 +1069,8 @@ function renderTransport(){
   $('transport').hidden=!!(listening && !local && !linked);
   $('transport').toggleAttribute('data-cover',!!linked?.compact);
   const playing=linked?.playing || (local && !local.paused && !local.ended);
-  const count=linked ? linked.count||1 : listening?.queue?.length ?? studyList.length;
-  const index=linked ? linked.index : listening?.index;
-  $('prev').disabled=count<2 || (!!linked && !(index>0));
-  $('next').disabled=count<2 || (!!linked && !(index>=0 && index<count-1));
+  $('prev').disabled=!!playlist.active&&!nativeStep(-1)&&!playlist.next(-1);
+  $('next').disabled=!!playlist.active&&!nativeStep(1)&&!playlist.next(1);
   $('play').disabled=!!linked && !linked.compact && (!linked.ready || linked.error);
   const prompt=playing?'Pause':'Play';
   if($('play').dataset.state!==prompt){
@@ -1058,7 +1088,13 @@ function renderTransport(){
     seek.style.setProperty('--fill',seek.value/10+'%');
     seek.title=stamp(seconds)+' / '+stamp(total);
     seek.setAttribute('aria-valuetext',seek.title);
+    const entry=linked?.entry||listening?.entry;
+    if(entry&&Math.floor(entry.duration)!==Math.floor(total)){
+      entry.duration=total;
+      panel?.refresh(entry);
+    }
   }
+  panel?.sync(playing,seconds,total,seeking);
 }
 $('mute').onclick=()=>changeVolume(volume?0:audible);
 $('volume').oninput=e=>changeVolume(Number(e.target.value));
@@ -1075,6 +1111,7 @@ $('seek').oninput=e=>{
 };
 $('play').onclick=()=>{
   if(linked){
+    linked.wantsPlay=!linked.playing;
     if(!linked.playing)pauseMotion(false);
     if(linked.compact){
       linked.compact=false;
@@ -1088,28 +1125,83 @@ $('play').onclick=()=>{
     return;
   }
   const player=listening?.player;
-  if(!player)return startQueue(studyList,0);
-  if(player.paused)player.play().catch(()=>notify('Press play again to resume.'));
+  if(!player)return playlist.active?activate(playlist.active):startQueue(studyList,0);
+  if(player.paused)Promise.all([listening.context.resume(),player.play()]).catch(()=>notify('Press play again to resume.'));
   else player.pause();
 };
+function nativeStep(direction){
+  return linked?.type==='SoundCloud' && (direction===1?linked.index+1<linked.count:linked.index>0);
+}
 function skip(direction){
-  if(linked)return linked.command(direction===1?'next':'prev');
-  const queue=listening?.queue||studyList;
-  startQueue(queue,((listening?.index??0)+direction+queue.length)%queue.length);
+  if(nativeStep(direction))return linked.command(direction===1?'next':'prev');
+  if(!playlist.active&&playlist.items.length)return activate(playlist.items[0]);
+  if(!playlist.active)return startQueue(studyList,direction===1?0:studyList.length-1);
+  const next=playlist.next(direction);
+  if(next)activate(next);
 }
 $('prev').onclick=()=>skip(-1);
 $('next').onclick=()=>skip(1);
-async function startQueue(queue,index){
+function startQueue(entries,index,autoplay=true){
+  if(!entries[index])return;
+  playlist.reset(entries,index);
+  activate(playlist.active,autoplay,true);
+}
+function failEntry(entry,autoplay){
+  if(entry!==playlist.active||entry.failed)return;
+  entry.failed=true;
+  const next=playlist.next();
+  if(next)activate(next,autoplay);
+  else panel.render();
+  const message=next?'Skipped an unavailable track.':'No more playable tracks. Choose another song.';
+  panel.note(message);
+  notify(message);
+}
+function remove(entry){
+  const i=playlist.items.indexOf(entry);
+  if(i<0)return;
+  const active=entry===playlist.active;
+  playlist.items.splice(i,1);
+  if(!active)return panel.render();
+  if(!playlist.items.length)return release();
+  const remaining=playlist.items;
+  const next=remaining.slice(i).find(e=>!e.failed)||remaining.slice(0,i).reverse().find(e=>!e.failed);
+  const playing=linked?.playing||linked?.wantsPlay||(listening?.player&&!listening.player.paused);
+  if(next)activate(next,!!playing);
+  else{
+    playlist.active=null;
+    unlink(false);stopAudio();panel.render();
+  }
+}
+async function activate(entry,autoplay=true,replace=false){
+  if(!entry||!playlist.items.includes(entry))return;
+  if(autoplay&&!matchMedia('(prefers-reduced-motion: reduce)').matches)pauseMotion(false);
+  const keepInput=!!linked && !replace && entry.source && listening && !listening.player;
+  unlink(false);
+  if(!keepInput)stopAudio();
+  coverSearch?.abort();
   const version=++queueVersion;
-  const entry=queue[index];
-  if(!entry)return;
+  entry.failed=false;
+  playlist.active=entry;
+  panel.render(true);
+  if(entry.source){
+    const source=entry.source;
+    $('link').setAttribute('aria-pressed','true');
+    $('stop').hidden=false;
+    mode='link';
+    const session=linked={entry,type:source.type,playing:false,wantsPlay:autoplay};
+    track({...entry.info,title:entry.info.title||source.type},'Loading player…');
+    attachPlayer(session,{...source,autoplay});
+    return;
+  }
   if(!entry.info){
     const meta=await tags(entry.file).catch(()=>({title:entry.file.name}));
     const art=meta.image ? await picture(meta.image).catch(()=>null) : null;
     if(version!==queueVersion)return;
     entry.info={title:meta.title,artist:meta.artist,album:meta.album,...art};
   }
-  if(version===queueVersion)playFile(entry.make?entry.make():entry.file,entry.info,queue,index);
+  if(version===queueVersion)playFile(entry.make?entry.make():entry.file,entry.info,entry,autoplay);
 }
+panel=createSheet(playlist,{activate,remove,start:startQueue,transport:renderTransport});
+panel.now(current,currentColors);
 showVolume(volume);
 renderTransport();

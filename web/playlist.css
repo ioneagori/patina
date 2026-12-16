@@ -1,0 +1,170 @@
+/* The audio and canvas stay mounted while the sheet moves. */
+footer {z-index:3}
+#toast {z-index:5;pointer-events:none}
+#queueButton svg {width:22px;height:22px}
+#dock {z-index:4;transform-origin:0 0;transition:transform .48s cubic-bezier(.22,.8,.22,1)}
+#sheet {
+  --muted:#676765;--line:#34343420;--wash:#ffffffb5;--tint:color-mix(in srgb,var(--dominant,#95cfc4) 19%,transparent);
+  --ease:cubic-bezier(.22,.8,.22,1);
+  position:absolute;z-index:3;inset:auto 0 0;width:100%;height:clamp(490px,78dvh,calc(100dvh - 74px));
+  max-height:100dvh;display:grid;grid-template-columns:42% minmax(0,1fr);gap:4.3vw;
+  padding:clamp(40px,5.6vh,68px) 4.5vw max(3.4vh,env(safe-area-inset-bottom),18px) 5vw;
+  border-top:1px solid var(--line);
+  background:radial-gradient(ellipse at 4% 19%,var(--tint),transparent 51%),linear-gradient(150deg,var(--wash),#fffffff0 77%);
+  -webkit-backdrop-filter:blur(26px) saturate(115%);backdrop-filter:blur(26px) saturate(115%);
+  transform:translateY(101%);visibility:hidden;
+  transition:transform .5s var(--ease),visibility 0s .5s;
+}
+.dark #sheet {--wash:#151619c9;--line:#ffffff25;--muted:#c0c1c4;
+ background:radial-gradient(ellipse at 4% 19%,var(--tint),transparent 50%),linear-gradient(150deg,var(--wash),#141519ed 77%)}
+body.queue-open #sheet {transform:translateY(0);visibility:visible;transition-delay:0s}
+body.queue-open footer,body.queue-open footer:has(#dock:not([hidden])) {background:none!important;border-color:transparent;-webkit-backdrop-filter:none;backdrop-filter:none}
+footer>:is(.tools,.nowPlaying,#transport,#seek){transition:opacity .22s}
+.queue-open footer>:is(.tools,.nowPlaying,#transport,#seek){opacity:0;pointer-events:none}
+.queue-open #toast,body.queue-open:has(#dock:not([hidden])) #toast {bottom:auto;top:10px;z-index:7;max-width:min(60vw,540px)}
+#collapse {position:absolute;top:0;left:50%;transform:translateX(-50%);min-height:36px;width:56px}
+#collapse svg {width:25px;height:25px}
+#playingColumn,#lineup{min-height:0;min-width:0;display:flex;flex-direction:column}
+#playingColumn {align-items:center;width:min(100%,59vh);justify-self:center;gap:clamp(6px,1.35vh,18px)}
+#sleeve {flex:1;min-height:0;width:100%;display:grid;place-items:center;container-type:size}
+#artSlot {position:relative;width:min(100cqh,100cqw);aspect-ratio:1;overflow:hidden;
+ background:linear-gradient(142deg,var(--tone1,#d3eedf),var(--tone2,#a1bfc0),var(--tone3,#433c30))}
+#artSlot::before {content:'';position:absolute;inset:0;background:repeating-radial-gradient(ellipse at 45% 108%,transparent 0 3%,#ffffff40 5%,transparent 8%);opacity:.82}
+#artSlot img{position:relative;width:100%;height:100%;display:block;object-fit:cover}
+#sheet.has-player #artSlot {visibility:hidden}
+#caption,#timeline,#controls,#inks,#listHead,.submitRow,.row,.qSelect,.rowTools,.bars{display:flex;align-items:center}
+#caption,#timeline{width:100%;gap:14px;justify-content:space-between}
+#caption>div{min-width:0}
+#songName,#byline,.qName,.qArtist{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#songName {font-size:clamp(1.2rem,1.75vw,2.1rem);font-weight:500;line-height:1.16;letter-spacing:-.035em}
+#byline{font-size:clamp(.9rem,1.12vw,1.22rem);color:var(--muted);margin-top:2px}
+#inks {gap:clamp(3px,.46vw,10px);border-radius:4px}
+#inks span {height:clamp(11px,1.13vw,20px);aspect-ratio:1;border-radius:3px;box-shadow:inset 0 0 0 1px #80808017}
+#timeline,.qTime,#count,#queueNote {font-variant-numeric:tabular-nums;font-size:.875rem;color:var(--muted)}
+#timeline {gap:12px}
+#scrub {min-width:0;flex:1;appearance:none;background:none;height:20px;margin:0;cursor:pointer;--size:3px;--thumb:11px;--fill:0%}
+#controls {justify-content:center;gap:clamp(5px,1.7vw,32px)}
+#controls .icon{width:38px;min-height:38px}
+#controls svg{width:21px;height:21px}
+#controls #toggle {width:clamp(42px,5.6vh,58px);aspect-ratio:1;background:#222;color:white}
+.dark #controls #toggle {background:white;color:#222}
+#controls button[aria-pressed=true],#editList[aria-pressed=true] {background:#80808035;box-shadow:inset 0 0 0 1px currentColor}
+#sheet button:disabled{cursor:default;opacity:.35}
+#listHead{gap:12px;margin:0 0 clamp(8px,1.55vh,22px);flex:none}
+#listHead h2 {margin:0;font-size:clamp(1.45rem,2vw,2.3rem);letter-spacing:-.04em;font-weight:500;line-height:1.25}
+#count{white-space:nowrap}
+#listHead button,.submitRow button{font-size:1rem;min-height:36px;padding-inline:13px;border-radius:8px;white-space:nowrap}
+#listHead #addTrack{margin-left:auto}
+#addTrack span{font-size:1.25em;vertical-align:-.04em}
+#editList {background:#80808019}
+#rows {overflow-y:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#91919166 transparent;padding-right:6px;touch-action:pan-y}
+.row {position:relative;gap:clamp(4px,.6vw,12px);padding:clamp(8px,1.07vh,16px) 6px;border-bottom:1px solid var(--line)}
+.row.active{background:var(--tint);border-radius:5px;box-shadow:inset 0 0 0 1px #8080800a}
+.row.failed .qSelect,.row.failed .qTime{opacity:.57}
+.row.failed .qTime{font-style:italic}
+.row.dragging {background:#87878720;opacity:.55}
+.row.drop-before{box-shadow:inset 0 2px currentColor}
+.row.drop-after{box-shadow:inset 0 -2px currentColor}
+.row button{border-radius:6px;min-height:34px}
+.qSelect {min-width:0;flex:1;text-align:left;gap:clamp(9px,1.22vw,22px)}
+.qSelect:hover {background:none!important}
+.qSelect:hover .qName{text-decoration:underline;text-underline-offset:3px}
+.qIndex,.bars{width:26px;flex:none;justify-content:center;text-align:center;font-size:.94rem;color:var(--muted)}
+.qThumb{width:clamp(42px,6vh,72px);aspect-ratio:1;flex:none;border-radius:2px;overflow:hidden;background:#a3adaf}
+.qThumb img{display:block;width:100%;height:100%;object-fit:cover}
+.qMeta{min-width:0}
+.qMeta span{display:block}
+.qName {font-size:clamp(1rem,1.15vw,1.28rem);letter-spacing:-.02em;line-height:1.4}
+.qArtist{font-size:.9rem;color:var(--muted)}
+.qTime{min-width:42px;text-align:right}
+.qHandle{touch-action:none;cursor:grab;width:24px;flex:none;display:grid;place-items:center;color:var(--muted)}
+.qHandle::before{content:'';width:12px;height:18px;background:radial-gradient(circle,currentColor 1.15px,transparent 1.4px) 0 0/6px 6px}
+.rowTools button{width:32px;font-size:1.25rem}
+.rowTools .more{font-size:1.12rem;letter-spacing:1px}
+.bars{gap:2px;height:22px;align-items:end;color:inherit;padding-bottom:3px}
+.bars i{width:3px;height:80%;background:currentColor;transform-origin:bottom;transform:scaleY(.45)}
+.bars i:nth-child(2){height:100%;animation-delay:-.38s!important}
+.bars i:nth-child(3){height:55%;animation-delay:-.61s!important}
+.bars i:nth-child(4){height:92%;animation-delay:-.22s!important}
+.playing .bars i{animation:eq .82s ease-in-out infinite alternate}
+@keyframes eq {from{transform:scaleY(.3)}to{transform:scaleY(1)}}
+#queueNote:empty {display:none}
+#queueNote {padding-top:8px}
+#appendForm{min-height:0;overflow:auto;flex:none;max-height:calc(100% - 64px);padding:3px 3px 12px}
+#moreLinks{width:100%;border:1px solid var(--line);border-radius:8px;padding:10px;font:inherit;resize:vertical;display:block;background:#80808009;color:inherit}
+.submitRow {margin-top:6px;gap:6px}
+.submitRow span {margin-right:auto;font-size:.9rem}
+.submitRow .primary {width:auto;margin:0}
+.reader:not(:empty) {margin:8px auto;width:min(100%,380px);min-height:200px}
+.reader iframe {display:block;border:0;min-width:200px}
+#rows:empty::before{content:'Add a track to start your playlist.';display:block;color:var(--muted);padding:1.25em 0;border-top:1px solid var(--line)}
+@media(max-width:1040px){
+ #sheet{padding-inline:3.2vw;gap:3vw;grid-template-columns:39% minmax(0,1fr)}
+ #listHead{gap:5px}#listHead button{font-size:.9rem;padding-inline:8px}
+ .row{padding-inline:0}.rowTools button{width:28px}
+ #count,.qTime,.qArtist{font-size:.82rem}
+}
+@media(max-width:760px),(max-height:520px){
+ #sheet {height:93dvh;padding:38px 16px 12px;gap:14px;grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr)}
+ #playingColumn{display:grid;grid-template-columns:min(30vw,164px) minmax(0,1fr);width:100%;gap:5px 14px}
+ #sleeve{grid-column:1;grid-row:1/4;aspect-ratio:1}
+ #sheet.has-player #playingColumn{grid-template-columns:200px minmax(0,1fr)}
+ #artSlot{width:100%}
+ #caption{display:block}#inks{min-height:24px}
+ #controls{gap:1vw}#controls .icon{width:32px}#controls #toggle{width:40px}
+ #listHead{margin-bottom:6px}#count{font-size:.8rem}
+ .row{gap:4px}.qIndex,.bars{width:17px}.qHandle{width:18px}
+ .qSelect{gap:7px}.qTime{min-width:0}.rowTools{gap:0}
+ .qThumb {width:41px}
+ #sheet.has-player #sleeve{width:200px;height:200px}
+ #queueNote{font-size:.8rem}
+}
+@media(max-width:470px){
+ #sheet{padding-inline:11px}
+ #sheet.has-player #playingColumn{gap:4px 10px}
+ #sheet.has-player :is(#repeat,#mixList){display:none}
+ #controls{gap:0;justify-content:space-evenly}
+ #timeline{gap:4px;font-size:.75rem}
+ #timeline span:last-child{display:none}
+ #count{display:none}
+ .row:has(.rowTools.expanded) .qTime{display:none}
+ #listHead button{padding-inline:6px}
+ #songName{font-size:1rem}
+}
+@media(max-height:520px) and (min-width:600px){
+ #sheet{height:100dvh;grid-template-columns:36% minmax(0,1fr);grid-template-rows:100%;padding:32px 12px 6px}
+ #playingColumn{display:flex;gap:1px}
+ #sheet.has-player #sleeve {width:200px;min-height:200px}
+ #artSlot{width:min(100cqw,100cqh)}
+ #listHead h2 {font-size:1.25rem}
+}
+@media(prefers-reduced-motion:reduce){#sheet,#dock,footer>*{transition:none!important}.playing .bars i{animation:none}}
+
+
+@media(max-width:380px){
+ #dock:not([hidden]) ~ .tools {flex-wrap:wrap;gap:0}
+ #sheet.has-player #controls .icon {width:26px}
+ #sheet.has-player #controls #toggle {width:32px}
+ #sheet.has-player #playingColumn {gap:4px}
+ #inks {gap:2px}
+ #inks span {width:9px;height:9px}
+}
+@media(max-height:520px) and (min-width:600px){
+ #sheet.has-player #playingColumn {width:100%}
+ #sheet.has-player #caption {min-height:34px}
+ #sheet.has-player #songName {font-size:1rem}
+ #sheet.has-player #byline {font-size:.8rem}
+ #sheet.has-player #controls {gap:0}
+}
+#artSlot img[hidden] {display:none}
+#playingColumn,#lineup {animation:none}
+#sheet .qHandle {border-radius:4px}
+#sheet .qThumb {background-size:cover}
+#sheet .row.active {transition:background-color .22s ease}
+#sheet .rowTools button {min-height:36px}
+#sheet .qTime {white-space:nowrap}
+#sheet .row.failed .qTime {font-size:.81rem}
+#sheet .qSelect {overflow:hidden}
+#sheet .qMeta {flex:1}
+#sheet .qName,#sheet .qArtist {max-width:100%}
+#sheet.has-player #sleeve {min-height:200px}
