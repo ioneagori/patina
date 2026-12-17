@@ -113,7 +113,6 @@ export function openPlayer(source, container, emit, sync) {
         }
         if(state===1)ended=false;
         if (state === 3) return;
-        if(state===2&&watch.since===null)sync({wantsPlay:false});
         const data = p.getVideoData?.() || {};
         const id = data.video_id || ids?.[index] || source.id;
         if (!/^[\w-]{11}$/.test(id || '') || (lastKey && state !== 1 && lastKey !== id)) return;

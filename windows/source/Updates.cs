@@ -52,7 +52,7 @@ internal sealed class Updates {
     public async Task Check(){
         string tmp=cache+"."+Guid.NewGuid()+".tmp";
         try{
-            using(var http=new HttpClient(new HttpClientHandler{UseCookies=false,UseDefaultCredentials=false})){
+            using(var http=new HttpClient(new HttpClientHandler{UseCookies=false,UseDefaultCredentials=false,SslProtocols=System.Security.Authentication.SslProtocols.Tls12})){
                 http.MaxResponseContentBufferSize=Limit;
                 http.Timeout=TimeSpan.FromSeconds(18);
                 var bytes=await http.GetByteArrayAsync(Channel);

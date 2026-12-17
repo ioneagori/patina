@@ -24,7 +24,10 @@ Windows requires Microsoft Edge WebView2 Runtime. These packages have no publish
 - **Music Link**에 공개 YouTube, YouTube Music 또는 SoundCloud 링크를 넣고 플레이어를 불러온 뒤 재생하세요. 서비스의 임베드 허용 여부에 따라 재생이 제한됩니다.
 - 하단 **Playlist** 버튼으로 현재 목록을 펼치고 **Add track**으로 곡이나 공개 재생목록을 추가하세요. YouTube 동영상 링크는 한 줄에 하나씩 최대 50개까지 붙여 넣을 수 있습니다. 항목을 끌거나 **Edit**에서 이동하고 삭제하세요. 변경 사항은 지금 열린 Patina에만 적용되며 원본 목록에 저장되지 않습니다.
 - 재생이 제한된 곡은 건너뜁니다. 자동 재생이 차단되면 재생 버튼을 눌러 주세요. 공개 목록도 YouTube에서 제공하는 범위까지 표시하며, 개인 맞춤 믹스나 가져올 수 없는 목록은 링크에 포함된 곡만 열릴 수 있습니다. 제목과 재생 시간은 정보가 확인되면 표시됩니다.
-- **Live audio**는 실제 입력 신호를 분석합니다. **Motion preview**는 재생 시간에 맞춘 모션입니다. 웹과 맥에서 링크 재생만으로는 플레이어의 음파를 읽지 못합니다. 실제 음파를 이용하려면 음악 파일이나 마이크, 사용 가능한 오디오 입력을 선택하세요. 윈도우 앱은 자체 플레이어의 출력을 분석할 수 있습니다.
+- **Music Link → Follow audio & BPM**을 켜고 재생하세요. Windows에서는 앱에서 재생되는 소리를 분석합니다. macOS는 화면 및 시스템 오디오 기록 권한이 필요할 수 있고, 지원 브라우저에서는 화면을 공유할 때 Patina 탭을 고르고 탭 오디오를 켜야 합니다. 보호된 음원은 분석이 제한될 수 있습니다.
+- 다른 앱에서 나오는 소리는 **Computer Audio**를 직접 선택하고 허용하면 분석합니다. 다른 앱의 알림도 포함됩니다. 다시 눌러 중지하세요. 마이크는 별도 선택입니다. 화면이나 음원을 녹화해 저장하거나 서버로 보내지 않습니다.
+- **Live**는 수신된 신호의 파형과 음역별 강도에 반응합니다. 반복되는 박자가 잡히면 추정 BPM을 표시합니다. 곡에 따라 절반 또는 두 배로 추정할 수 있습니다. **Motion preview**는 재생 시간에 기반한 모션입니다.
+- 자동으로 건너뛸 때 재생을 시작하지 못한 곡은 약 10초, 재생 중 버퍼링은 약 12초를 기다립니다. 일시 정지, 오프라인, 자동 재생 차단은 직접 재생을 재개하세요.
 - 기본 겹침 효과는 Overlay 55%입니다. 운영체제에서 동작 줄이기를 사용하는 경우 하단 모션 버튼으로 움직임을 시작하세요.
 
 ## 데이터와 권한 · Privacy
@@ -32,6 +35,14 @@ Windows requires Microsoft Edge WebView2 Runtime. These packages have no publish
 마이크와 음악 파일의 분석은 기기 안에서 진행합니다. 직접 등록한 곡의 특징, 곡 정보, 색상, 작은 커버는 로컬 저장소에 남습니다. 온라인 링크 재생과 커버 검색 과정에서 해당 서비스에 링크 또는 곡 정보가 전달될 수 있습니다. 맥 앱의 로컬 서버는 127.0.0.1 포트 48716에서 앱과 함께 배포한 정적 파일만 제공합니다.
 
 Audio analysis runs locally. Online players and cover lookup contact YouTube, SoundCloud, MusicBrainz or Cover Art Archive. Use built-in studies or local audio for offline playback.
+
+## 자동 업데이트 · Automatic updates
+
+1.28 이하에서는 새 버전을 한 번 설치해야 합니다. 1.29부터 무료 Windows 설치판과 ZIP, Mac 앱은 실행할 때 GitHub의 최신 공개 릴리스에서 Patina-live-v1.json을 확인합니다. 요청에 재생 기록이나 음원을 포함하지 않습니다. GitHub는 접속 IP 등 일반적인 네트워크 정보를 받을 수 있습니다. 서명이 유효한 최신 화면, 시각화, 재생 로직은 다음 실행부터 적용됩니다. 오프라인에서는 마지막으로 검증한 버전 또는 내장 버전을 사용합니다. 운영체제 연동과 앱 실행 파일이 바뀌면 새 설치가 필요합니다.
+
+The native shell checks the public release channel at launch. It accepts only newer RSA-SHA256 signed UI bundles. It does not run downloaded installers or elevate permissions. The native shell version in the OS stays the same. If you fork this project, use your own channel and verifier before distributing. A fork that retains the original channel and verifier will receive Patina updates.
+
+For releases, keep web and windows/overrides in sync, bump the semantic version in Info.plist and update the native build floors in both Updates files (major × 1000000 + minor × 1000 + patch). Build both packages. Run ./Sign-Update.ps1 with PowerShell 7 on the original signing machine and attach dist/Patina-live-v1.json to the corresponding release. The signing key stays in Windows CSP. The public verifier cannot sign a release. Changing the signing key requires redistributing the shell.
 
 ## Build
 

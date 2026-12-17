@@ -56,11 +56,12 @@ class Patina : Form {
             if(done)return;
             await web.EnsureCoreWebView2Async(env);
             var c=web.CoreWebView2;
-            c.SetVirtualHostNameToFolderMapping("patina.local",Path.Combine(path,"app"),CoreWebView2HostResourceAccessKind.Deny);
+            bool patched=false;
             if(!verify && checking==null){
                 var updates=new Updates();
                 updates.Load();
                 if(updates.files.Count>0){
+                    patched=true;
                     c.AddWebResourceRequestedFilter(Home+"*",CoreWebView2WebResourceContext.All);
                     c.WebResourceRequested+=(s,e)=>{
                         var url=new Uri(e.Request.Uri);
@@ -75,6 +76,7 @@ class Patina : Form {
                 }
                 checking=System.Threading.Tasks.Task.Run(()=>updates.Check());
             }
+            if(!patched)c.SetVirtualHostNameToFolderMapping("patina.local",Path.Combine(path,"app"),CoreWebView2HostResourceAccessKind.Deny);
             c.NavigationStarting+=(s,e)=>{
                 StopMeter();
                 if(!e.Uri.StartsWith(Home,StringComparison.Ordinal))e.Cancel=true;

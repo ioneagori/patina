@@ -4,7 +4,7 @@ import Network
 import UniformTypeIdentifiers
 
 // Keep a stable local origin for IndexedDB, microphone prompts and ES modules.
-// Serve only the bundled files, never arbitrary paths on the user's computer.
+// Serve only bundled or signature-verified files on the local origin.
 final class LocalSite {
     let port: UInt16 = 48716
     let listener: NWListener
@@ -150,6 +150,7 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
           const canvas = document.getElementById('art');
           if (!canvas.width || !canvas.height || window.__errors.length ||
               document.querySelectorAll('#patterns button').length !== 15 ||
+              !document.getElementById('syncAudio') || !document.getElementById('play').onclick ||
               document.getElementById('upload') || !document.getElementById('search')) return false;
           const gl = canvas.getContext('webgl2');
           if (gl) return gl.getError() === gl.NO_ERROR && !gl.isContextLost() ? 'WebGL2' : false;
