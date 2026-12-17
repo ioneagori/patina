@@ -1,7 +1,7 @@
 import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
 import { PatternDeck, Sections, mood } from './motion.js?v=22';
-import { openPlayer } from './players.js?v=29';
+import { openPlayer } from './players.js?v=291';
 import {Queue,links} from './queue.js?v=29';
 import {createSheet} from './sheet.js?v=29';
 const playlist=new Queue();
@@ -444,7 +444,8 @@ function onItem(session, info) {
   if (session !== linked) return;
   if (info.error) {
     session.request?.abort();
-    const resume=session.wantsPlay||session.playing;
+    const restricted=session.type==='YouTube' && [101,150].includes(info.code);
+    const resume=session.wantsPlay||session.playing||(restricted&&session.blocked&&session.source.autoplay);
     session.playing = false;
     session.error = true;
     track({title:session.type},'');
@@ -453,13 +454,13 @@ function onItem(session, info) {
     if(navigator.onLine===false){
       session.wantsPlay=false;
       notify('Offline. Reconnect and press Play to retry.');
-    }else failEntry(session.entry,resume);
+    }else failEntry(session.entry,!!resume,restricted);
     return;
   }
   const changed = session.key !== info.key;
   session.error = false;
   session.playing = info.playing;
-  if(info.playing){session.wantsPlay=true;session.started=true}
+  if(info.playing){session.blocked=false;session.wantsPlay=true;session.started=true}
   // Only a deliberate pause or autoplay refusal clears the play request.
   if (changed || (!session.manual && ((!session.hasTitle && info.title) || (!session.hasArtist && info.artist)))) {
     if (changed) {
@@ -1058,7 +1059,7 @@ $('compact').onclick=()=>{
   updateStatus();
   notify('Video stopped. Use Computer Audio or External Mic, or press Play to reopen.');
 };
-function attachPlayer(session,source) {
+function attachPlayer(session,source,previous) {
   session.source=source;
   const sync=data=>{
     if(session!==linked||session.compact||session.source!==source)return;
@@ -1086,7 +1087,21 @@ function attachPlayer(session,source) {
   };
   $('dock').hidden=false;
   $('dock').classList.toggle('sound',source.type==='SoundCloud');
-  const player=openPlayer(source,$('player'),info=>{if(session.source===source&&!session.compact)onItem(session,info)},sync);
+  const report=info=>{
+    if(session!==linked||session.source!==source||session.compact)return;
+    // Let the current YouTube callback finish before loading another video.
+    if(info.error)queueMicrotask(()=>onItem(session,info));
+    else onItem(session,info);
+  };
+  if(previous){
+    session.command=previous.command;
+    session.dispose=previous.dispose;
+    session.player=previous;
+    if(previous.loadVideo(source,report,sync))return;
+    previous.dispose();
+  }
+  const player=openPlayer(source,$('player'),report,sync);
+  session.player=player;
   session.command=player.command;
   session.dispose=player.dispose;
   renderTransport();
@@ -1160,6 +1175,7 @@ $('seek').oninput=e=>{
 $('play').onclick=()=>{
   if(linked){
     if(linked.error)return activate(linked.entry);
+    linked.blocked=false;
     linked.wantsPlay=!linked.playing;
     if(!host&&syncBox.checked&&canShare&&!asked&&!listening&&linked.wantsPlay&&navigator.userActivation?.isActive){
       asked=true;
@@ -1201,13 +1217,14 @@ function startQueue(entries,index,autoplay=true){
   playlist.reset(entries,index);
   activate(playlist.active,autoplay,true);
 }
-function failEntry(entry,autoplay){
+function failEntry(entry,autoplay,restricted=false){
   if(!entry||entry!==playlist.active||entry.failed)return;
   entry.failed=true;
   const next=playlist.next();
   if(next)activate(next,autoplay);
   else panel.render();
-  const message=next?'Skipped an unavailable track.':'No more playable tracks. Retry or add a track.';
+  const message=!next?'No more playable tracks. Retry or add a track.':
+    restricted?'Skipped a track that YouTube blocks in embedded players.':'Skipped an unavailable track.';
   panel.note(message);
   notify(message);
 }
@@ -1231,9 +1248,12 @@ async function activate(entry,autoplay=true,replace=false){
   if(!entry||!playlist.items.includes(entry))return;
   if(autoplay&&!matchMedia('(prefers-reduced-motion: reduce)').matches)pauseMotion(false);
   const keepInput=!!linked && !replace && entry.source && listening && !listening.player;
-  unlink(false);
-  if(!keepInput)stopAudio();
-  else listening.meter.rhythm.reset();
+  const previous=!replace&&autoplay&&entry.source?.type==='YouTube'&&linked?.type==='YouTube'&&
+    !linked.compact&&linked.ready ? linked.player : null;
+  if(previous)linked.request?.abort();
+  else unlink(false);
+  if(keepInput)listening.meter.rhythm.reset();
+  else if(!previous)stopAudio();
   coverSearch?.abort();
   const version=++queueVersion;
   entry.failed=false;
@@ -1246,7 +1266,7 @@ async function activate(entry,autoplay=true,replace=false){
     mode='link';
     const session=linked={entry,type:source.type,playing:false,wantsPlay:autoplay};
     track({...entry.info,title:entry.info.title||source.type},'Loading player…');
-    attachPlayer(session,{...source,autoplay});
+    attachPlayer(session,{...source,autoplay},previous);
     return;
   }
   if(!entry.info){

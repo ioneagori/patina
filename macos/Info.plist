@@ -6,8 +6,8 @@
 <key>CFBundleName</key><string>Patina</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Patina.icns</string>
-<key>CFBundleShortVersionString</key><string>1.29.0</string>
-<key>CFBundleVersion</key><string>1290</string>
+<key>CFBundleShortVersionString</key><string>1.29.1</string>
+<key>CFBundleVersion</key><string>1291</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>

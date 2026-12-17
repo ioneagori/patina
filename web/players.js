@@ -80,7 +80,7 @@ export function openPlayer(source, container, emit, sync) {
     lastState = playing;
   };
   const watch=new PlaybackWatch();
-  let failed=false, ended=false;
+  let failed=false, ended=false, loading=false, updateVideo;
   const stalled=()=>error({data:'stalled'});
   function expectPlay(){
     watch.arm(performance.now());
@@ -88,7 +88,7 @@ export function openPlayer(source, container, emit, sync) {
   }
   const error = (event) => {
     if(failed||disposed)return;
-    failed=true;clearInterval(timer);
+    failed=true;watch.stop();clearInterval(timer);
     clearTimeout(watchdog);
     if (!disposed) emit({code:event?.data,error:'Player unavailable. Try a public, embeddable track or playlist.'});
   };
@@ -99,9 +99,19 @@ export function openPlayer(source, container, emit, sync) {
     container.replaceChildren(mount);
     watchdog = setTimeout(()=>error({data:'timeout'}),12000);
     if (yt) {
-      const update = (p) => {
+      updateVideo = (p,eventState) => {
         if (disposed || failed || !p?.getPlayerState) return;
-        const state = p.getPlayerState();
+        const state = eventState ?? p.getPlayerState();
+        const data = p.getVideoData?.() || {};
+        // The previous video may still report ENDED while loadVideoById is pending.
+        // Keep the startup timeout active, even if the old position stays at EOF.
+        if(loading){
+          if(state!==1 || (data.video_id && data.video_id!==source.id)){
+            if(watch.tick(performance.now(),-1,0,!document.hidden&&navigator.onLine!==false))return stalled();
+            return;
+          }
+          loading=false;
+        }
         if(watch.tick(performance.now(),state,p.getCurrentTime?.(),!document.hidden&&navigator.onLine!==false))return stalled();
         const ids = p.getPlaylist?.();
         const index = p.getPlaylistIndex?.() ?? -1;
@@ -113,7 +123,6 @@ export function openPlayer(source, container, emit, sync) {
         }
         if(state===1)ended=false;
         if (state === 3) return;
-        const data = p.getVideoData?.() || {};
         const id = data.video_id || ids?.[index] || source.id;
         if (!/^[\w-]{11}$/.test(id || '') || (lastKey && state !== 1 && lastKey !== id)) return;
         const info = songDetails(data.title, data.author);
@@ -140,10 +149,16 @@ export function openPlayer(source, container, emit, sync) {
               if(index>0)e.target.playVideoAt(index);
               else expectPlay();
               if(position>0)e.target.seekTo(position,true);
-            }else {update(e.target);if(source.autoplay&&!disposed&&!failed)expectPlay();}
-            if(!disposed&&!failed)timer = setInterval(()=>update(e.target),450);
+            }else {updateVideo(e.target);if(source.autoplay&&!disposed&&!failed)expectPlay();}
+            if(!disposed&&!failed)timer = setInterval(()=>updateVideo(e.target),450);
           },
-          onStateChange:e=>update(e.target), onAutoplayBlocked:()=>{watch.stop();sync({blocked:true})}, onError:error
+          onStateChange:e=>updateVideo(e.target,e.data),
+          onAutoplayBlocked:()=>{
+            if(disposed||failed)return;
+            watch.stop();
+            sync({blocked:true});
+          },
+          onError:error
         }
       });
     } else {
@@ -184,6 +199,26 @@ export function openPlayer(source, container, emit, sync) {
       player.bind(Widget.Events.ERROR,()=>error({data:'track'}));
     }
   }).catch(()=>error({data:'library'}));
+  // Keep the player that received the user's first Play gesture for the queue.
+  function loadVideo(next,reportItem,reportState){
+    if(!yt||disposed||!ready||!next.autoplay||!next.id||next.type!=='YouTube'||
+        typeof player.loadVideoById!=='function')return false;
+    clearInterval(timer);
+    source=next;
+    emit=reportItem;
+    sync=reportState;
+    lastKey=lastState=lastTitle=lastArtist=undefined;
+    failed=ended=false;
+    loading=true;
+    watch.arm(performance.now());
+    try{player.loadVideoById(next.id)}
+    catch{return false}
+    if(!disposed&&source===next)sync({ready:true});
+    if(!disposed&&!failed&&source===next){
+      timer=setInterval(()=>updateVideo(player),450);
+    }
+    return true;
+  }
   function command(action,value) {
     if(disposed || failed || !ready)return;
     switch(action) {
@@ -207,7 +242,7 @@ export function openPlayer(source, container, emit, sync) {
     try{player?.destroy?.()}catch{}
     container.replaceChildren();
   }
-  return {dispose,command};
+  return {dispose,command,loadVideo};
 }
 
 // A separate, visible, cued-only iframe reads the public list. The playing
