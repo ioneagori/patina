@@ -1,4 +1,4 @@
-import {links, visibleMetadata} from './queue.js?v=28';
+import {links, visibleMetadata} from './queue.js?v=29';
 
 const $=id=>document.getElementById(id);
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');

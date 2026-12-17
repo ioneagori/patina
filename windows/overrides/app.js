@@ -1,13 +1,13 @@
 import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
 import { PatternDeck, Sections, mood } from './motion.js?v=22';
-import { openPlayer } from './players.js?v=28';
-import {Queue,links} from './queue.js?v=28';
-import {createSheet} from './sheet.js?v=28';
+import { openPlayer } from './players.js?v=29';
+import {Queue,links} from './queue.js?v=29';
+import {createSheet} from './sheet.js?v=29';
 const playlist=new Queue();
 let panel;
-import { Artwork, families } from './art.js?v=27';
-import { capture, Meter, emptyAudio, previewAudio } from './audio.js';
+import { Artwork, families } from './art.js?v=29';
+import { capture, Meter, emptyAudio, previewAudio } from './audio.js?v=29';
 import { searchCovers, getPalette, automaticCover } from './cover.js?v=21';
 
 const $ = id => document.getElementById(id);
@@ -121,7 +121,7 @@ function setColors(colors) {
 const director=new SongDirector(deck,art);
 function regenerate(profile) {
   if(profile)director.choose({...profile});
-  else director.begin(!!listening || !!(host && linked));
+  else director.begin(!!listening||!!output||!!(host&&linked&&syncBox.checked));
   forceFrame=true;
 }
 function track(info, state) {
@@ -140,34 +140,72 @@ setColors(previewColors);
 art.regenerate(deck.opening());
 const canShare=!!navigator.mediaDevices?.getDisplayMedia;
 let lastTrace=-Infinity;
-// Windows-only host. No browser capture or automatic input selection.
-const host=location.hostname==='patina.local' ? window.chrome?.webview : null;
-let output=null,lastPacket=0,outputError=false;
-if(host){
-  $('computer').hidden=true;
-  $('mic').hidden=false;
-  host.addEventListener('message',({data})=>{
-    if(!output)return;
-    lastPacket=performance.now();
-    outputError=!!data.error;
-    output.read(lastPacket,data);
-  });
+// The native bridge only accepts transport states, and returns reduced
+// frequency bins and a short graphical trace. It never passes PCM into JS.
+const win=location.hostname==='patina.local'?window.chrome?.webview:null;
+const mac=location.hostname==='127.0.0.1'?window.webkit?.messageHandlers?.patina:null;
+const host=win||mac;
+let output=null,outputMode='',lastPacket=0,outputError=false,asked=false;
+function receive({data}){
+  if(!output)return;
+  if(data.error){
+    outputError=true;
+    if(listening?.system){
+      stopAudio();
+      notify('Computer audio unavailable. Check audio capture permissions and try again.');
+    }else notify('Player output unavailable. Check audio permissions or choose another input.');
+    return;
+  }
+  lastPacket=performance.now();
+  outputError=false;
+  output.read(lastPacket,data);
 }
+win?.addEventListener('message',receive);
+if(mac)window.patinaMeter=data=>receive({data});
+const syncBox=$('syncAudio');
+syncBox.parentElement.hidden=!host&&!canShare;
+syncBox.checked=!!host||canShare;
+$('syncHint').textContent=win?'Analyze only the Patina player on this device.':
+  mac?'Allow macOS audio capture to follow this player. No screen frames are read.':
+  canShare?'When you press Play, select this Patina tab and enable tab audio. Cancel to use motion preview.':
+  'This browser cannot share tab audio. Use a microphone or a local file for live motion.';
 function signalUI(){
   if(host){
-    const playing=!!(linked?.playing&&!linked.compact&&!listening);
-    if(playing!==!!output){
-      output=playing?new Meter({sampleRate:44100},null,true,true):null;
+    const mode=listening?.system?'computer':linked?.playing&&!linked.compact&&!listening&&syncBox.checked?'play':'';
+    if(mode!==outputMode){
+      outputMode=mode;
+      output=mode==='computer'?listening.meter:mode?new Meter({sampleRate:mac?48000:44100},null,true,true):null;
       lastPacket=performance.now();
       outputError=false;
-      host.postMessage(playing?'play':'stop');
+      host.postMessage(mode||'stop');
     }
   }
   const active=!!listening;
-  $('signal').hidden=!active && !linked;
-  $('monitor').hidden=!active && !linked;
-  $('monitor').title=output?'Patina player output':active?'Measured audio input':'Generated from playback time. No audio input.';
+  $('signal').hidden=$('monitor').hidden=!active&&!linked;
+  $('monitor').title=output?'Local output · estimated BPM':active?'Measured audio input':'Playback preview · choose Computer Audio to sync';
 }
+function liveLabel(frame){
+  if(frame.level<.024)return 'No signal';
+  return frame.tempo?'Live · '+Math.round(frame.tempo)+' BPM':'Live audio';
+}
+function systemInput(){
+  if(!host)return;
+  if(!linked){playlist.reset();panel.render()}
+  stopAudio();
+  const meter=new Meter({sampleRate:mac?48000:44100},null,true,true);
+  const sections=new Sections();
+  const session=listening={system:true,meter,frame:meter.frame,sections,profile:sections.profile,source:'Computer Audio'};
+  mode=linked?'link':'live';
+  director.reset();
+  director.begin(true);
+  session.timer=setInterval(()=>monitor(session),150);
+  $('stop').hidden=$('level').hidden=false;
+  $('computer').setAttribute('aria-pressed','true');
+  if(!linked)track({title:session.source},'Listening');
+  renderTransport();
+  pauseMotion(false);
+}
+
 function showSignal(values,label,now){
   if(now-lastTrace<20 && label===$('signalState').textContent)return;
   lastTrace=now;
@@ -203,24 +241,24 @@ function playbackMotion(s,time){
   return free;
 }
 function draw(now) {
-  const muted=volume===0 && (!listening || !!listening.player || !!linked);
+  const muted=volume===0 && (!listening || !!listening.player || (!!linked&&!listening.system));
   const falling=muted ? art.fall<1 : art.fall>0;
   if (paused && !falling) pausedTime += now - lastTime;
   lastTime = now;
   const time = (now - pausedTime) / 1000;
   if (listening) {
-    listening.frame=listening.meter.read(now);
+    if(!listening.system)listening.frame=listening.meter.read(now);
     const f=listening.frame;
-    if(!muted)showSignal(f.trace,listening.player?.paused?'Paused':f.level>.03?'Live audio':'No signal',now);
+    if(!muted&&!listening.system)showSignal(f.trace,listening.player?.paused?'Paused':liveLabel(f),now);
   }
   if (forceFrame || !paused || falling) {
     const motion=linked && (linked.playing || linked.compact);
-    const live=listening && (!linked || listening.hasSignal || listening.frame.level>.03);
+    const live=!!listening;
     if(output){
-      if(now-lastPacket>200)output.read(now);
-      if(!muted)showSignal(output.frame.trace,outputError?'Output unavailable':output.frame.level>.03?'Live audio':'No signal',now);
+      if(now-lastPacket>210)output.read(now);
+      if(!muted)showSignal(output.frame.trace,outputError?'Output unavailable':liveLabel(output.frame),now);
     }
-    const audio=output ? output.frame : live ? listening.frame : motion ? playbackMotion(linked,time) :
+    const audio=output&&!outputError?output.frame:live ? listening.frame : motion ? playbackMotion(linked,time) :
       mode==='preview' ? previewAudio(demo,time) : rest;
     if(!muted && linked && !listening && !output)showSignal(motion?free.guide:rest.trace,
       motion?'Motion preview':linked.error?'Unavailable':linked.ready?'Ready':'Loading…',now);
@@ -295,8 +333,8 @@ function stopAudio() {
       URL.revokeObjectURL(session.url);
     }
     session.stream?.getTracks().forEach(t => t.stop());
-    session.meter.input.disconnect();
-    session.context.close().catch(() => {});
+    session.meter.input?.disconnect();
+    session.context?.close().catch(() => {});
   }
   $('level').hidden = true;
   for (const source of ['mic','computer']) $(source).setAttribute('aria-pressed','false');
@@ -343,7 +381,7 @@ function updateStatus() {
   renderTransport();
   if (!linked) return;
   $('compact').hidden=linked.compact || linked.type!=='YouTube' || !linked.key || linked.error;
-  const live=listening ? (listening.sections.quiet>1800 ? 'No signal' : listening.hasSignal?'Live audio':'Listening') : output?'Player output':'Playback motion';
+  const live=listening ? (listening.sections.quiet>1800 ? 'No signal' : listening.hasSignal?'Live audio':'Listening') : output&&!outputError?'Player output':'Playback motion';
   $('status').textContent = linked.compact ? (listening ? live : 'Cover only') : linked.error ? 'Player unavailable' :
     !linked.key && !linked.ready ? 'Loading player…' : !linked.playing ? 'Press play' :
     [live,linked.label].filter(Boolean).join(' · ');
@@ -406,20 +444,23 @@ function onItem(session, info) {
   if (session !== linked) return;
   if (info.error) {
     session.request?.abort();
+    const resume=session.wantsPlay||session.playing;
     session.playing = false;
     session.error = true;
     track({title:session.type},'');
     session.key = null;
     updateStatus();
-    if(info.code===153||!info.code){session.wantsPlay=false;notify(info.error)}
-    else failEntry(session.entry,session.wantsPlay);
+    if(navigator.onLine===false){
+      session.wantsPlay=false;
+      notify('Offline. Reconnect and press Play to retry.');
+    }else failEntry(session.entry,resume);
     return;
   }
   const changed = session.key !== info.key;
   session.error = false;
   session.playing = info.playing;
   if(info.playing){session.wantsPlay=true;session.started=true}
-  else if(session.started)session.wantsPlay=false;
+  // Only a deliberate pause or autoplay refusal clears the play request.
   if (changed || (!session.manual && ((!session.hasTitle && info.title) || (!session.hasArtist && info.artist)))) {
     if (changed) {
       session.key = info.key;
@@ -482,7 +523,7 @@ $('loadLink').onsubmit = async event => {
 function monitor(session) {
   if (listening !== session) return;
   const now = performance.now();
-  if (document.hidden) session.frame = session.meter.read(now);
+  if (document.hidden&&!session.system) session.frame = session.meter.read(now);
   const {frame, sections, profile} = session;
   $('level').value = frame.level;
   const change = sections.observe(frame, now);
@@ -490,7 +531,7 @@ function monitor(session) {
     const quiet = sections.quiet>1800;
     if(quiet && linked.playing && !session.warned){
       session.warned=true;
-      notify('No audio signal. Check volume and share the music tab with sound, or choose Microphone.');
+      notify('No audio signal. Check volume and share the music tab with sound, or choose External Mic.');
     }
     if(frame.level>.055 && !session.hasSignal){
       session.hasSignal=true;
@@ -511,7 +552,7 @@ function monitor(session) {
   if (sections.quiet > 3200) {
     $('status').textContent = 'No audio detected';
     if (!session.warned && session.meter.computer) {
-      notify(session.device ? 'Check the selected audio input and playback volume.' : 'Share the music tab with audio enabled, then start playback.');
+      notify(session.system?'Start playback in another app or check the audio output.':session.device ? 'Check the selected audio input and playback volume.' : 'Share the music tab with audio enabled, then start playback.');
       session.warned = true;
     }
   } else if (frame.level > .055 && $('status').textContent === 'No audio detected') {
@@ -536,18 +577,18 @@ async function start(source) {
     }
     if (context.state !== 'running') throw Error('Audio is suspended. Check playback permissions and try again.');
     if (!stream.getAudioTracks().some(t => t.readyState === 'live')) {
-      throw Error('Check your microphone and Windows privacy settings.');
+      throw Error('Share a music tab with “Share tab audio” enabled.');
     }
     const audio = new MediaStream(stream.getAudioTracks());
     const meter = new Meter(context, audio, source === 'computer');
     if(!linked){playlist.reset();panel.render()}
     stopAudio();
     director.reset();
-    if(!linked)art.listeningIn=true;
+    if(linked)director.begin(true);else art.listeningIn=true;
     mode = linked ? 'link' : 'live';
     const sections = new Sections();
     const session = listening = {stream, context, meter, frame:meter.frame, sections,
-      device, source:device ? $('device').selectedOptions[0].textContent : source === 'computer' ? 'Computer Audio' : 'Microphone', profile:sections.profile};
+      device, source:device ? $('device').selectedOptions[0].textContent : source === 'computer' ? 'Computer Audio' : 'External Mic', profile:sections.profile};
     session.useMatch=$('recognition').checked;
     if(session.useMatch && !linked)startMatch(session);
     session.timer = setInterval(() => monitor(session),150);
@@ -589,7 +630,13 @@ for (const id of ['computer','mic']) {
     $('start').hidden=id==='computer' && !canShare;
     $('guide').textContent = id === 'computer' ?
       'Use a microphone near your speakers or select an audio input for live motion without tab sharing.' :
-      'Allow access to your default Windows microphone. With no music link loaded, you can match tracks registered on this device.';
+      'Play music nearby, then allow microphone access. Choose your preferred microphone in the browser prompt or settings.';
+    if(id==='computer'&&host){
+      $('guide').textContent='Analyze sound from other apps on this computer until you stop. Audio stays on this device. No microphone is used.';
+      $('start').hidden=false;
+      $('start').textContent='Start computer audio';
+      $('shareNote').hidden=$('routing').hidden=true;
+    }
     $('input').showModal();
   };
 }
@@ -632,7 +679,8 @@ $('devices').onclick=async event=>{
 $('start').onclick = event => {
   if (!event.isTrusted || !$('input').open || !['computer','mic'].includes(selected)) return;
   $('input').close();
-  start(selected);
+  if(host&&selected==='computer')systemInput();
+  else start(selected);
 };
 const styleNames={
   liquid:'Liquid',haze:'Haze',ripple:'Ripples',prism:'Prism',spectral:'Spectrum',
@@ -1008,7 +1056,7 @@ $('compact').onclick=()=>{
   s.dispose();
   $('dock').hidden=true;
   updateStatus();
-  notify('Video stopped. Use Computer Audio or Microphone, or press Play to reopen.');
+  notify('Video stopped. Use Computer Audio or External Mic, or press Play to reopen.');
 };
 function attachPlayer(session,source) {
   session.source=source;
@@ -1071,7 +1119,7 @@ function renderTransport(){
   const playing=linked?.playing || (local && !local.paused && !local.ended);
   $('prev').disabled=!!playlist.active&&!nativeStep(-1)&&!playlist.next(-1);
   $('next').disabled=!!playlist.active&&!nativeStep(1)&&!playlist.next(1);
-  $('play').disabled=!!linked && !linked.compact && (!linked.ready || linked.error);
+  $('play').disabled=!!linked && !linked.compact && !linked.ready && !linked.error;
   const prompt=playing?'Pause':'Play';
   if($('play').dataset.state!==prompt){
     $('play').dataset.state=prompt;
@@ -1111,7 +1159,13 @@ $('seek').oninput=e=>{
 };
 $('play').onclick=()=>{
   if(linked){
+    if(linked.error)return activate(linked.entry);
     linked.wantsPlay=!linked.playing;
+    if(!host&&syncBox.checked&&canShare&&!asked&&!listening&&linked.wantsPlay&&navigator.userActivation?.isActive){
+      asked=true;
+      $('device').value='';
+      start('computer');
+    }
     if(!linked.playing)pauseMotion(false);
     if(linked.compact){
       linked.compact=false;
@@ -1143,16 +1197,17 @@ $('prev').onclick=()=>skip(-1);
 $('next').onclick=()=>skip(1);
 function startQueue(entries,index,autoplay=true){
   if(!entries[index])return;
+  asked=false;
   playlist.reset(entries,index);
   activate(playlist.active,autoplay,true);
 }
 function failEntry(entry,autoplay){
-  if(entry!==playlist.active||entry.failed)return;
+  if(!entry||entry!==playlist.active||entry.failed)return;
   entry.failed=true;
   const next=playlist.next();
   if(next)activate(next,autoplay);
   else panel.render();
-  const message=next?'Skipped an unavailable track.':'No more playable tracks. Choose another song.';
+  const message=next?'Skipped an unavailable track.':'No more playable tracks. Retry or add a track.';
   panel.note(message);
   notify(message);
 }
@@ -1178,6 +1233,7 @@ async function activate(entry,autoplay=true,replace=false){
   const keepInput=!!linked && !replace && entry.source && listening && !listening.player;
   unlink(false);
   if(!keepInput)stopAudio();
+  else listening.meter.rhythm.reset();
   coverSearch?.abort();
   const version=++queueVersion;
   entry.failed=false;

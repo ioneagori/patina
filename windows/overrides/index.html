@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Watch music move through a field of particles, colored by the album cover. Listen to the player or microphone.">
+  <meta name="description" content="Watch music move through a field of particles, colored by the album cover. Listen to a tab or microphone.">
   <title>Patina — Music in Particles</title>
-  <link rel="stylesheet" href="./style.css?v=24">
-  <link rel="stylesheet" href="./playlist.css?v=28">
+  <link rel="stylesheet" href="./style.css?v=29">
+  <link rel="stylesheet" href="./playlist.css?v=29">
   <link rel="icon" href="data:,">
 </head>
 <body>
@@ -18,7 +18,7 @@
 
       <button id="link" aria-pressed="false">Music Link</button>
       <button id="computer" aria-pressed="false">Computer Audio</button>
-      <button id="mic" aria-pressed="false">Microphone</button>
+      <button id="mic" aria-pressed="false">External Mic</button>
       <button id="stop" class="icon" hidden aria-label="Stop all sources" title="Stop all sources"><span class="stop"></span></button>
     </nav>
   </header>
@@ -54,7 +54,9 @@
     <h1>Music link</h1>
     <form id="loadLink">
       <label>YouTube, YouTube Music or SoundCloud<textarea id="address" rows="2" inputmode="url" maxlength="12000" required placeholder="Paste a playlist, track, or one YouTube video per line" autocomplete="off" spellcheck="false"></textarea></label>
-      <p class="note">Press Play to analyze the sound from this player on your PC. No microphone or tab sharing is needed. Muting the player also silences the waveform.</p>
+      <p class="note">Loading a link disconnects previous audio inputs.</p>
+      <label class="syncChoice"><input type="checkbox" id="syncAudio"> Follow audio &amp; BPM</label>
+      <p id="syncHint" class="note"></p>
       <p class="note">The player connects to your music service. Track details may be sent to MusicBrainz for artwork.</p>
       <div class="reader"></div>
       <p class="note" role="status" id="linkError"></p>
@@ -66,7 +68,7 @@
   <footer>
     <aside hidden id="dock" aria-label="Music player"><div id="player"></div></aside>
     <div class="nowPlaying">
-    <button id="compact" hidden title="Stop the video and keep a tiny cover" aria-label="Stop video and keep cover"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h5v5M12 12l-5 5"/></svg>Cover only</button>
+    <button id="compact" hidden title="Stop the video and keep a tiny cover for external audio" aria-label="Stop video and keep cover"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M7 12h5v5M12 12l-5 5"/></svg>Cover only</button>
     <button id="track" title="Find a song or change the cover">
       <img hidden id="cover" alt="">
       <span id="title">No Track</span>
@@ -142,7 +144,7 @@
       <p id="deviceNote" class="note" role="status">For sound without tab sharing, use Stereo Mix or a loopback device if available. Listing inputs briefly requests microphone access. Your browser may show an audio indicator.</p>
       <label id="deviceLabel" hidden>Audio source<select id="device"><option value="">Share a tab or screen</option></select></label>
     </section>
-    <p class="note">Sound stays on this device. Changes in rhythm and tone guide the colors and pattern. Match registered tracks and three built-in studies when listening without a link. Press Microphone again to stop listening. A manual cover stays until you stop listening.</p>
+    <p class="note">Sound stays on this device. Changes in rhythm and tone guide the colors and pattern. Match registered tracks and three built-in studies when listening without a link. Switching tabs stops live capture. A manual cover stays until you stop listening.</p>
     <label class="option"><input id="recognition" type="checkbox" checked> Match tracks on this device</label>
     <p class="note" id="shareNote">Optional tab sharing shows a browser bar. Choose the tab playing music and enable “Share tab audio”.</p>
     <button id="start" class="primary">Start listening</button>
@@ -162,10 +164,10 @@
     <details><summary>About Patina</summary>
     <p>Select the track name, then Files, to play a song or try a short study. Register a track to recognize it later with this browser. For a microphone test, play the same study from another device.</p>
     <p>Use the bottom controls for playback and volume. In preview, Play starts the first sound study. Use Music Link to play a YouTube playlist or SoundCloud set. Each new item creates a new pattern. Colors come from matching artwork, the video thumbnail, or a generated palette.</p>
-    <p>Live audio follows the player output. Protected or silent tracks may show No signal. Use a local audio file to try another source.</p>
+    <p>For live rhythm, select Computer Audio or External Mic. With a linked player, the link controls the artwork and your audio input drives the grains. On its own, live sound creates a new palette and pattern as the music changes.</p>
     <p>Live audio shapes the pattern. The first few seconds of sound guide the choice of form. Bass widens the folds, held notes draw longer curves and high notes loosen individual grains.</p>
     <p>Use shuffle for a new variation. Select the song or palette to change the artwork. Hover over a swatch to see how much of the image it covers.</p>
-    <p class="note">The opening preview moves freely. Live analysis runs on your device. Cover search uses MusicBrainz and Cover Art Archive. Select the square to stop listening and close the player.</p>
+    <p class="note">The opening preview moves freely. Live motion reads volume, frequencies and estimated BPM. Motion preview uses only the player clock. Live audio follows the waveform from an input. Microphone and computer inputs use the sound source’s own playback controls. Live analysis runs on your device. Cover search uses MusicBrainz and Cover Art Archive. Select the square to stop listening and close the player.</p>
   </details>
   </dialog>
   <dialog id="library">
@@ -182,7 +184,6 @@
     <p id="message" role="status" class="note"></p>
     <div id="results"></div>
   </dialog>
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=29"></script>
 </body>
 </html>
-

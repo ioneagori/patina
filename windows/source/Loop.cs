@@ -1,5 +1,5 @@
 // Based on Microsoft's MIT-licensed ApplicationLoopback sample.
-// Only the dedicated WebView2 browser process and its descendants are included.
+// The optional Computer Audio route excludes Patina and requires explicit consent.
 using System;
 using System.Threading;
 using System.Runtime.InteropServices;
@@ -49,10 +49,12 @@ public sealed class Loop : IHandler,IAgile {
     readonly ManualResetEvent stop=new ManualResetEvent(false);
     readonly Action<string> report;
     readonly uint process;
+    readonly bool other;
     readonly Spectrum visual=new Spectrum();
     IClient client;
     int error;
-    internal Loop(uint browserId,Action<string> send) {
+    internal Loop(uint browserId,Action<string> send,bool external=false) {
+        other=external;
         if(browserId==0)throw new ArgumentException("Invalid player");
         process=browserId;report=send;
     }
@@ -80,7 +82,7 @@ public sealed class Loop : IHandler,IAgile {
         try{
             Marshal.WriteInt32(args.data,0,1); // process loopback
             Marshal.WriteInt32(args.data,4,(int)process);
-            Marshal.WriteInt32(args.data,8,0); // include this tree, never system-wide
+            Marshal.WriteInt32(args.data,8,other?1:0);
             var id=typeof(IClient).GUID;
             Marshal.ThrowExceptionForHR(ActivateAudioInterfaceAsync(@"VAD\Process_Loopback",ref id,ref args,this,out op));
             if(!ready.WaitOne(6000))throw new TimeoutException();

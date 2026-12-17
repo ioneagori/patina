@@ -377,3 +377,6 @@ footer:has(#dock[hidden]) .nowPlaying #cover {width:28px;height:28px}
 #strength{appearance:none;cursor:pointer;background:transparent;--size:3px;--thumb:12px;--fill:55%;margin:0;min-width:0;flex:1;height:30px}
 #strength:disabled{cursor:default;opacity:.4}
 #strengthValue{width:4ch;text-align:right;font-variant-numeric:tabular-nums}
+
+#loadLink .syncChoice {display:flex;align-items:center;gap:8px;cursor:pointer;margin-top:14px}
+#monitor {font-variant-numeric:tabular-nums}

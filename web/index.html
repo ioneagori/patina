@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Watch music move through a field of particles, colored by the album cover. Listen to a tab or microphone.">
   <title>Patina — Music in Particles</title>
-  <link rel="stylesheet" href="./style.css?v=24">
-  <link rel="stylesheet" href="./playlist.css?v=28">
+  <link rel="stylesheet" href="./style.css?v=29">
+  <link rel="stylesheet" href="./playlist.css?v=29">
   <link rel="icon" href="data:,">
 </head>
 <body>
@@ -54,7 +54,9 @@
     <h1>Music link</h1>
     <form id="loadLink">
       <label>YouTube, YouTube Music or SoundCloud<textarea id="address" rows="2" inputmode="url" maxlength="12000" required placeholder="Paste a playlist, track, or one YouTube video per line" autocomplete="off" spellcheck="false"></textarea></label>
-      <p class="note">Loading a link disconnects previous audio inputs. Motion preview follows playback time without using a microphone or sharing a tab. It does not measure the song’s waveform.</p>
+      <p class="note">Loading a link disconnects previous audio inputs.</p>
+      <label class="syncChoice"><input type="checkbox" id="syncAudio"> Follow audio &amp; BPM</label>
+      <p id="syncHint" class="note"></p>
       <p class="note">The player connects to your music service. Track details may be sent to MusicBrainz for artwork.</p>
       <div class="reader"></div>
       <p class="note" role="status" id="linkError"></p>
@@ -165,7 +167,7 @@
     <p>For live rhythm, select Computer Audio or External Mic. With a linked player, the link controls the artwork and your audio input drives the grains. On its own, live sound creates a new palette and pattern as the music changes.</p>
     <p>Live audio shapes the pattern. The first few seconds of sound guide the choice of form. Bass widens the folds, held notes draw longer curves and high notes loosen individual grains.</p>
     <p>Use shuffle for a new variation. Select the song or palette to change the artwork. Hover over a swatch to see how much of the image it covers.</p>
-    <p class="note">The opening preview moves freely. Playback motion follows the player clock. Live audio follows the waveform from an input. Microphone and computer inputs use the sound source’s own playback controls. Live analysis runs on your device. Cover search uses MusicBrainz and Cover Art Archive. Select the square to stop listening and close the player.</p>
+    <p class="note">The opening preview moves freely. Live motion reads volume, frequencies and estimated BPM. Motion preview uses only the player clock. Live audio follows the waveform from an input. Microphone and computer inputs use the sound source’s own playback controls. Live analysis runs on your device. Cover search uses MusicBrainz and Cover Art Archive. Select the square to stop listening and close the player.</p>
   </details>
   </dialog>
   <dialog id="library">
@@ -182,7 +184,6 @@
     <p id="message" role="status" class="note"></p>
     <div id="results"></div>
   </dialog>
-  <script type="module" src="./app.js?v=28"></script>
+  <script type="module" src="./app.js?v=29"></script>
 </body>
 </html>
-

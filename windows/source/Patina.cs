@@ -12,6 +12,7 @@ class Patina : Form {
     const string Home="https://patina.local/";
     Loop meter;
     string pending;
+    System.Threading.Tasks.Task checking;
     int queued;
     bool done=false;
     readonly Timer timeout=new Timer{Interval=19000};
@@ -56,6 +57,24 @@ class Patina : Form {
             await web.EnsureCoreWebView2Async(env);
             var c=web.CoreWebView2;
             c.SetVirtualHostNameToFolderMapping("patina.local",Path.Combine(path,"app"),CoreWebView2HostResourceAccessKind.Deny);
+            if(!verify && checking==null){
+                var updates=new Updates();
+                updates.Load();
+                if(updates.files.Count>0){
+                    c.AddWebResourceRequestedFilter(Home+"*",CoreWebView2WebResourceContext.All);
+                    c.WebResourceRequested+=(s,e)=>{
+                        var url=new Uri(e.Request.Uri);
+                        if(!url.AbsoluteUri.StartsWith(Home,StringComparison.Ordinal))return;
+                        byte[] bytes;
+                        var key=url.AbsolutePath;
+                        var mime=key.EndsWith(".js")?"text/javascript":key.EndsWith(".css")?"text/css":"text/html";
+                        e.Response=updates.files.TryGetValue(key,out bytes)
+                            ?env.CreateWebResourceResponse(new MemoryStream(bytes,false),200,"OK","Content-Type: "+mime+"; charset=utf-8\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff")
+                            :env.CreateWebResourceResponse(null,404,"Missing","");
+                    };
+                }
+                checking=System.Threading.Tasks.Task.Run(()=>updates.Check());
+            }
             c.NavigationStarting+=(s,e)=>{
                 StopMeter();
                 if(!e.Uri.StartsWith(Home,StringComparison.Ordinal))e.Cancel=true;
@@ -66,7 +85,12 @@ class Patina : Form {
                 if(!e.Source.StartsWith(Home,StringComparison.Ordinal))return;
                 string message;
                 try{message=e.TryGetWebMessageAsString();}catch{return;}
-                if(message=="play" && meter==null){
+                if(message=="play" || message=="computer"){
+                    StopMeter();
+                    bool other=message=="computer";
+                    if(other && MessageBox.Show(this,"Analyze sound from other apps on this computer? Audio stays on this device. Click Computer Audio again to stop.","Patina",MessageBoxButtons.OKCancel,MessageBoxIcon.Information)!=DialogResult.OK){
+                        c.PostWebMessageAsJson("{\"error\":\"cancelled\"}");return;
+                    }
                     Loop active=null;
                     active=new Loop(c.BrowserProcessId,json=>{
                         if(done || meter!=active)return;
@@ -78,7 +102,7 @@ class Patina : Form {
                                 c.PostWebMessageAsJson(pending);
                             }
                         }));}catch(InvalidOperationException){}
-                    });
+                    },other);
                     meter=active;active.Begin();
                 } else if(message=="stop")StopMeter();
                 else if(verify && message.StartsWith("TEST "))Finish(message);

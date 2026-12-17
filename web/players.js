@@ -1,3 +1,4 @@
+import { PlaybackWatch } from './rhythm.js?v=29';
 // Resolve only supported public links, discarding tracking parameters.
 export function parseLink(raw) {
   const lines = raw.trim().split(/\s+/);
@@ -78,7 +79,13 @@ export function openPlayer(source, container, emit, sync) {
     lastArtist = info.artist;
     lastState = playing;
   };
+  const watch=new PlaybackWatch();
   let failed=false, ended=false;
+  const stalled=()=>error({data:'stalled'});
+  function expectPlay(){
+    watch.arm(performance.now());
+    if(yt)player.playVideo();else player.play();
+  }
   const error = (event) => {
     if(failed||disposed)return;
     failed=true;clearInterval(timer);
@@ -90,11 +97,12 @@ export function openPlayer(source, container, emit, sync) {
     const listOnly = yt && !source.id;
     const mount = document.createElement(yt && !listOnly ? 'div' : 'iframe');
     container.replaceChildren(mount);
-    watchdog = setTimeout(error,18000);
+    watchdog = setTimeout(()=>error({data:'timeout'}),12000);
     if (yt) {
       const update = (p) => {
         if (disposed || failed || !p?.getPlayerState) return;
         const state = p.getPlayerState();
+        if(watch.tick(performance.now(),state,p.getCurrentTime?.(),!document.hidden&&navigator.onLine!==false))return stalled();
         const ids = p.getPlaylist?.();
         const index = p.getPlaylistIndex?.() ?? -1;
         sync({volume:p.isMuted?.() ? 0 : p.getVolume?.(),position:p.getCurrentTime?.(),
@@ -105,6 +113,7 @@ export function openPlayer(source, container, emit, sync) {
         }
         if(state===1)ended=false;
         if (state === 3) return;
+        if(state===2&&watch.since===null)sync({wantsPlay:false});
         const data = p.getVideoData?.() || {};
         const id = data.video_id || ids?.[index] || source.id;
         if (!/^[\w-]{11}$/.test(id || '') || (lastKey && state !== 1 && lastKey !== id)) return;
@@ -130,12 +139,12 @@ export function openPlayer(source, container, emit, sync) {
             if(source.resume){
               const {index,position}=source.resume;
               if(index>0)e.target.playVideoAt(index);
-              else e.target.playVideo();
+              else expectPlay();
               if(position>0)e.target.seekTo(position,true);
-            }else {update(e.target);if(source.autoplay&&!disposed&&!failed)e.target.playVideo();}
+            }else {update(e.target);if(source.autoplay&&!disposed&&!failed)expectPlay();}
             if(!disposed&&!failed)timer = setInterval(()=>update(e.target),450);
           },
-          onStateChange:e=>update(e.target), onAutoplayBlocked:()=>sync({blocked:true}), onError:error
+          onStateChange:e=>update(e.target), onAutoplayBlocked:()=>{watch.stop();sync({blocked:true})}, onError:error
         }
       });
     } else {
@@ -146,7 +155,7 @@ export function openPlayer(source, container, emit, sync) {
       });
       const Widget = window.SC.Widget;
       player = Widget(mount);
-      let seq = 0;
+      let seq = 0,scState=5,scPosition=0;
       const update = playing => {
         player.getCurrentSoundIndex(index=>sync({index}));
         player.getVolume(volume=>sync({volume}));
@@ -164,20 +173,23 @@ export function openPlayer(source, container, emit, sync) {
         clearTimeout(watchdog);
         player.getSounds(songs=>sync({count:songs.length}));
         update(false);
-        if(source.autoplay)player.play();
+        if(source.autoplay)expectPlay();
+        timer=setInterval(()=>{
+          if(!disposed&&!failed&&watch.tick(performance.now(),scState,scPosition,!document.hidden&&navigator.onLine))stalled();
+        },500);
       });
-      player.bind(Widget.Events.PLAY_PROGRESS, e=>sync({position:e.currentPosition/1000}));
-      player.bind(Widget.Events.PLAY,()=>update(true));
-      player.bind(Widget.Events.PAUSE,()=>update(false));
-      player.bind(Widget.Events.FINISH,()=>{update(false);sync({ended:true})});
+      player.bind(Widget.Events.PLAY_PROGRESS, e=>{scPosition=e.currentPosition/1000;sync({position:scPosition})});
+      player.bind(Widget.Events.PLAY,()=>{scState=1;update(true)});
+      player.bind(Widget.Events.PAUSE,()=>{scState=2;update(false)});
+      player.bind(Widget.Events.FINISH,()=>{watch.stop();scState=0;update(false);sync({ended:true})});
       player.bind(Widget.Events.ERROR,()=>error({data:'track'}));
     }
-  }).catch(error);
+  }).catch(()=>error({data:'library'}));
   function command(action,value) {
     if(disposed || failed || !ready)return;
     switch(action) {
-      case 'play': yt ? player.playVideo() : player.play();break;
-      case 'pause': yt ? player.pauseVideo() : player.pause();break;
+      case 'play': expectPlay();break;
+      case 'pause': watch.stop();yt ? player.pauseVideo() : player.pause();break;
       case 'prev': yt ? player.previousVideo() : player.prev();break;
       case 'next': yt ? player.nextVideo() : player.next();break;
       case 'volume':
@@ -193,7 +205,7 @@ export function openPlayer(source, container, emit, sync) {
     clearInterval(timer);
     clearTimeout(watchdog);
     if (!yt && player) for (const event of ['READY','PLAY','PAUSE','FINISH','ERROR','PLAY_PROGRESS']) player.unbind(window.SC.Widget.Events[event]);
-    player?.destroy?.();
+    try{player?.destroy?.()}catch{}
     container.replaceChildren();
   }
   return {dispose,command};

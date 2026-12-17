@@ -6,11 +6,12 @@
 <key>CFBundleName</key><string>Patina</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleIconFile</key><string>Patina.icns</string>
-<key>CFBundleShortVersionString</key><string>1.28.0</string>
-<key>CFBundleVersion</key><string>1280</string>
+<key>CFBundleShortVersionString</key><string>1.29.0</string>
+<key>CFBundleVersion</key><string>1290</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+<key>NSAudioCaptureUsageDescription</key><string>Analyze playback rhythm on this Mac. Computer Audio also analyzes other apps when selected.</string>
 <key>NSMicrophoneUsageDescription</key><string>Visualize sound from your microphone locally when you choose Microphone.</string>
 </dict></plist>

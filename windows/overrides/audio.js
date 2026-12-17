@@ -1,4 +1,5 @@
-import { WaveDriver } from './wave.js';
+import { Rhythm } from './rhythm.js?v=29';
+import { WaveDriver } from './wave.js?v=15';
 const clamp = value => Math.max(0, Math.min(1, value));
 const smooth = (a, b, mix) => a + mix * (b - a);
 
@@ -39,14 +40,13 @@ export class Meter {
     this.analyser.maxDecibels = -20;
     this.input.connect(this.analyser);
     }
-    this.lastBeat = 0;
+
     this.previous = new Uint8Array(1024);
-    this.fluxMean = 0;
     this.previousLevel = 0;
     this.peak = .08;
     this.last = performance.now();
     this.samples = new Float32Array(2048);
-    this.intervals = [];
+    this.rhythm = new Rhythm();
     this.held = new Float32Array(128);
   }
 
@@ -123,24 +123,7 @@ export class Meter {
     const flux = gate * (low / 400 + body / 2800 + air / 11200 +
       .85 * Math.max(0, level - this.previousLevel));
     this.previousLevel = level;
-    const excess = flux - this.fluxMean * 1.32;
-    this.fluxMean = smooth(this.fluxMean, flux, 1 - Math.exp(-dt / 380));
-    f.beat *= Math.exp(-dt / 95);
-    const gap = now - this.lastBeat;
-    if (gap >= 145 && excess > .075 && level > .1) {
-      f.beat = Math.max(f.beat, clamp(.34 + 1.85 * excess));
-      if (gap >= 250 && gap < 1000) {
-        this.intervals.push(gap);
-        if (this.intervals.length > 10) this.intervals.shift();
-        const sorted = [...this.intervals].sort((a,b) => a-b);
-        f.tempo = 60000 / sorted[Math.floor(sorted.length / 2)];
-      }
-      this.lastBeat = now;
-    }
-    if (gap > 3200) {
-      f.tempo = 0;
-      this.intervals.length = 0;
-    }
+    this.rhythm.read(now,dt,flux,level,f);
     return f;
   }
 }
@@ -157,4 +140,3 @@ export function capture(source, here=false, device='') {
   if (!devices?.getUserMedia) throw Error('Microphone access requires HTTPS and a supported browser.');
   return devices.getUserMedia({audio:{...(device?{deviceId:{exact:device}}:{}),echoCancellation:false, noiseSuppression:false, autoGainControl:false}});
 }
-

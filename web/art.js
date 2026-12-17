@@ -217,7 +217,8 @@ export class Artwork {
     this.mid=follow(this.mid,audio.mid,.28,.68);
     this.high=follow(this.high,audio.high,.17,.38);
     this.impact=follow(this.impact,active?clamp(.63*audio.beat+.45*audio.pressure+.24*Math.max(0,audio.accents[0])):0,.038,.24);
-    this.hit=follow(this.hit,audio.beat,.064,.21);
+    const pulse=active ? audio.pulse||0 : 0;
+    this.hit=follow(this.hit,clamp(audio.beat+.24*pulse),.052,.22);
     this.hold=follow(this.hold,audio.sustain||0,.34,.58);
     this.pitch=follow(this.pitch,audio.pitch??.5,.43,.43);
     this.pressure=follow(this.pressure,active?audio.pressure:0,.104,.36);
@@ -231,17 +232,18 @@ export class Artwork {
     this.intensity=follow(this.intensity,drive,.135,.46);
     {
       const step=dt*this.lift;
-      const tempo=Math.min(1.33,Math.max(.72,(audio.tempo||this.character?.tempo||108)/108));
+      this.rate=follow(this.rate||1,Math.min(1.62,Math.max(.58,(audio.tempo||this.character?.tempo||108)/108)),.55,.69);
+      const tempo=this.rate;
       const pace=(speeds[this.design.cut]||1)*tempo;
-      this.travel+=step*pace*(.6+.9*this.intensity+1.65*this.impact+.45*this.high+.34*this.hold);
+      this.travel+=step*pace*(.37+.88*this.intensity+2.06*this.impact+.42*this.high+.38*this.hold+.52*pulse);
       this.phase+=step*pace*(active ? .11+.32*this.intensity+.22*this.hold+.13*this.shimmer : .29);
     }
-    this.contour.update(audio,dt,(.125+.043*this.intensity+.012*this.impact)*this.lift);
+    this.contour.update(audio,dt,(.138+.059*this.intensity+.036*this.impact+.022*pulse)*this.lift);
     this.trailTime+=dt*80;
     while(this.trailTime>=1){
       this.trailTime--;
       this.writeHead=(this.writeHead+1)%80;
-      this.beatTrail[this.writeHead]=active ? .34*this.pressure+.29*this.hit+.32*this.kick+.27*this.chord : 0;
+      this.beatTrail[this.writeHead]=active ? .36*this.pressure+.38*this.hit+.42*this.kick+.29*this.chord+.16*pulse : 0;
     }
     const spectrum=audio.spectrum;
     for(let i=0;i<this.columns;i++){

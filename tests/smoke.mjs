@@ -5,7 +5,7 @@ const {Artwork}=await import('../web/art.js');
 const {emptyAudio}=await import('../web/audio.js');
 const code=fs.readFileSync(dir+'/app.js','utf8').split('let forceFrame = true;')[1].split('updateBlend(false);')[0]+'updateBlend(false);';
 const html=fs.readFileSync(dir+'/index.html','utf8');
-assert(html.includes('app.js?v=28')&&html.includes('id="strength"'));
+assert(html.includes('app.js?v=29')&&html.includes('id="strength"'));
 const search=html.split('id="library"')[1].split('</dialog>')[0];
 assert(search.includes('id="files"') && search.includes('id="search"'));
 assert(!/id="upload"|type="file"|use a cover image/i.test(search));
@@ -32,4 +32,3 @@ for(let i=0;i<base.length;i++){assert(sc[i]>=base[i]);if(!p.cross[i>>>2])assert.
 console.log(dir,dark?'dark':'light','OK',p.size);
 }
 }
-

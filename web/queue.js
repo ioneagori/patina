@@ -1,4 +1,4 @@
-import {parseLink, songDetails, readPlaylist} from './players.js?v=28';
+import {parseLink, songDetails, readPlaylist} from './players.js?v=29';
 
 // Identity belongs to a queue entry, not to the video ID. A song can occur twice.
 export class Queue {

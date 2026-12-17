@@ -11,16 +11,19 @@ final class LocalSite {
     let queue = DispatchQueue(label: "Patina.resources")
     var root: URL { URL(string: "http://127.0.0.1:\(port)/")! }
 
-    init() throws {
+    init(test: Bool) throws {
         let params = NWParameters.tcp
         params.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!)
         listener = try NWListener(using: params)
         let dir = Bundle.main.resourceURL!.appendingPathComponent("web")
         let types = ["html":"text/html", "css":"text/css", "js":"text/javascript"]
         var files = [String: Data]()
-        for url in try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+        let patch = test ? nil : Updates.load()
+        let urls = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        let paths = patch?.keys.map { dir.appendingPathComponent($0) } ?? urls
+        for url in paths {
             guard let mime = types[url.pathExtension] else { continue }
-            let file = try Data(contentsOf: url)
+            let file = try patch?[url.lastPathComponent] ?? Data(contentsOf: url)
             var response = Data("HTTP/1.1 200 OK\r\nContent-Type: \(mime); charset=utf-8\r\nContent-Length: \(file.count)\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\n\r\n".utf8)
             response.append(file)
             files["/" + url.lastPathComponent] = response
@@ -58,7 +61,8 @@ final class LocalSite {
     }
 }
 
-final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate {
+final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    private let meter = OutputMeter()
     private var window: NSWindow!
     private var web: WKWebView!
     private var site: LocalSite!
@@ -86,6 +90,7 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
                 """
             cfg.userContentController.addUserScript(WKUserScript(source: watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        cfg.userContentController.add(self, name: "patina")
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
         web = WKWebView(frame: .zero, configuration: cfg)
@@ -100,7 +105,7 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         do {
-            site = try LocalSite()
+            site = try LocalSite(test: test)
             site.listener.stateUpdateHandler = { state in
                 DispatchQueue.main.async {
                     switch state {
@@ -160,6 +165,12 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         }
         }
     }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard !test, message.frameInfo.isMainFrame, message.frameInfo.request.url?.absoluteString.hasPrefix(site.root.absoluteString) == true,
+              let command = message.body as? String, ["computer","play","stop"].contains(command) else { return }
+        meter.route(command, web)
+    }
+    func applicationWillTerminate(_ notification: Notification) { meter.route("stop", web) }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 let app = NSApplication.shared

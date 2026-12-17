@@ -7,7 +7,7 @@ New-Item -ItemType Directory -Force -Path $stage,$out | Out-Null
 Copy-Item -LiteralPath "$root/web" -Destination "$stage/app" -Recurse
 Copy-Item "$PSScriptRoot/overrides/*" "$stage/app/" -Force
 Copy-Item "$PSScriptRoot/source" "$stage/source" -Recurse
-Copy-Item "$PSScriptRoot/README.txt","$root/assets/Patina.ico","$root/licenses/Windows-classic-samples-LICENSE.txt" $stage
+Copy-Item "$PSScriptRoot/README.txt","$root/assets/Patina.ico","$root/assets/update-public.txt","$root/licenses/Windows-classic-samples-LICENSE.txt" $stage
 Copy-Item "$root/LICENSE" "$stage/Patina-LICENSE.txt"
 if (!$RuntimeDir) {
     $version='1.0.4370.26'
