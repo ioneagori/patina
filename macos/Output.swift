@@ -68,7 +68,7 @@ final class OutputMeter {
                 self.denied = true
                 self.receiver = nil
                 self.active = nil
-                web.evaluateJavaScript("window.patinaMeter?.({error:'unavailable'})")
+                web.evaluateJavaScript("window.patinaMeter?.({error:'unavailable'})", completionHandler: nil)
             }
         }
     }
