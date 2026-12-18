@@ -8,7 +8,7 @@ struct Updates {
     static let cache = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("Patina/live-v1.json")
     static let limit = 2_097_152
-    static let base = 1029001
+    static let base = 1029002
     static func verify(_ data: Data) -> BundleFiles? {
         let json = JSONDecoder()
         let attrs: [CFString: Any] = [kSecAttrKeyType: kSecAttrKeyTypeRSA, kSecAttrKeyClass: kSecAttrKeyClassPublic]

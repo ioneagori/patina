@@ -61,8 +61,26 @@ final class LocalSite {
     }
 }
 
-final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, NSWindowDelegate {
     private let meter = OutputMeter()
+    private var displayActivity: NSObjectProtocol?
+    private var displayRequested = false
+    private func updateDisplay(_ requested: Bool) {
+        displayRequested = requested
+        if requested && !window.isMiniaturized {
+            if displayActivity == nil {
+                displayActivity = ProcessInfo.processInfo.beginActivity(
+                    options: [.idleDisplaySleepDisabled], reason: "Showing Patina music visuals")
+            }
+        } else if let activity = displayActivity {
+            ProcessInfo.processInfo.endActivity(activity)
+            displayActivity = nil
+        }
+    }
+    func windowDidMiniaturize(_ notification: Notification) { updateDisplay(displayRequested) }
+    func windowDidDeminiaturize(_ notification: Notification) { updateDisplay(displayRequested) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { updateDisplay(false) }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { updateDisplay(false) }
     private var window: NSWindow!
     private var web: WKWebView!
     private var site: LocalSite!
@@ -90,6 +108,8 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
                 """
             cfg.userContentController.addUserScript(WKUserScript(source: watch, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
+        cfg.userContentController.addUserScript(WKUserScript(source: "window.patinaDisplayControl = true",
+            injectionTime: .atDocumentStart, forMainFrameOnly: true))
         cfg.userContentController.add(self, name: "patina")
         cfg.mediaTypesRequiringUserActionForPlayback = []
         cfg.preferences.isElementFullscreenEnabled = true
@@ -98,6 +118,7 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         web.navigationDelegate = self
         window = NSWindow(contentRect: NSMakeRect(0,0,1160,740), styleMask: [.titled,.closable,.resizable,.miniaturizable], backing: .buffered, defer: false)
         window.title = "Patina"
+        window.delegate = self
         window.contentMinSize = NSMakeSize(600,465)
         window.isReleasedWhenClosed = false
         window.contentView = web
@@ -148,7 +169,7 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         let probe = """
         (() => {
           const canvas = document.getElementById('art');
-          if (!canvas.width || !canvas.height || window.__errors.length ||
+          if (!window.patinaDisplayControl || !canvas.width || !canvas.height || window.__errors.length ||
               document.querySelectorAll('#patterns button').length !== 15 ||
               !document.getElementById('syncAudio') || !document.getElementById('play').onclick ||
               document.getElementById('upload') || !document.getElementById('search')) return false;
@@ -167,11 +188,19 @@ final class Player: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationD
         }
     }
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard !test, message.frameInfo.isMainFrame, message.frameInfo.request.url?.absoluteString.hasPrefix(site.root.absoluteString) == true,
-              let command = message.body as? String, ["computer","play","stop"].contains(command) else { return }
+        guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.absoluteString.hasPrefix(site.root.absoluteString) == true,
+              let command = message.body as? String else { return }
+        if command == "display:on" || command == "display:off" {
+            updateDisplay(command == "display:on")
+            return
+        }
+        guard !test, ["computer","play","stop"].contains(command) else { return }
         meter.route(command, web)
     }
-    func applicationWillTerminate(_ notification: Notification) { meter.route("stop", web) }
+    func applicationWillTerminate(_ notification: Notification) {
+        updateDisplay(false)
+        meter.route("stop", web)
+    }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 let app = NSApplication.shared

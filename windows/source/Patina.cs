@@ -18,6 +18,18 @@ class Patina : Form {
     readonly Timer timeout=new Timer{Interval=19000};
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint SetThreadExecutionState(uint flags);
+    const uint Continuous=0x80000000, DisplayRequired=2, SystemRequired=1;
+    bool displayRequested, displayHeld;
+    // Set and clear the power request on the same UI thread.
+    void UpdateDisplay(bool request){
+        displayRequested=request;
+        bool hold=request && !done && WindowState!=FormWindowState.Minimized;
+        if(hold==displayHeld)return;
+        if(SetThreadExecutionState(hold ? Continuous|DisplayRequired|SystemRequired : Continuous)!=0)
+            displayHeld=hold;
+    }
     [STAThread]
     static void Main(string[] args){
         SetProcessDPIAware();
@@ -35,7 +47,8 @@ class Patina : Form {
         BackColor=Color.White;
         web.Dock=DockStyle.Fill;
         Controls.Add(web);
-        FormClosing+=(s,e)=>{done=true;StopMeter();web.Dispose();};
+        Resize+=(s,e)=>UpdateDisplay(displayRequested);
+        FormClosing+=(s,e)=>{done=true;UpdateDisplay(false);StopMeter();web.Dispose();};
         Shown+=(s,e)=>Open();
         if(verify){
             ShowInTaskbar=false;Opacity=0;
@@ -77,7 +90,15 @@ class Patina : Form {
                 checking=System.Threading.Tasks.Task.Run(()=>updates.Check());
             }
             if(!patched)c.SetVirtualHostNameToFolderMapping("patina.local",Path.Combine(path,"app"),CoreWebView2HostResourceAccessKind.Deny);
+            await c.AddScriptToExecuteOnDocumentCreatedAsync(
+                "if (window.top === window && location.origin === 'https://patina.local') window.patinaDisplayControl=true;");
+            if(done)return;
+            c.ProcessFailed+=(s,e)=>{
+                if(e.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                   e.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited)UpdateDisplay(false);
+            };
             c.NavigationStarting+=(s,e)=>{
+                UpdateDisplay(false);
                 StopMeter();
                 if(!e.Uri.StartsWith(Home,StringComparison.Ordinal))e.Cancel=true;
             };
@@ -87,6 +108,10 @@ class Patina : Form {
                 if(!e.Source.StartsWith(Home,StringComparison.Ordinal))return;
                 string message;
                 try{message=e.TryGetWebMessageAsString();}catch{return;}
+                if(message=="display:on" || message=="display:off"){
+                    UpdateDisplay(message=="display:on");
+                    return;
+                }
                 if(message=="play" || message=="computer"){
                     StopMeter();
                     bool other=message=="computer";

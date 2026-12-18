@@ -1,3 +1,4 @@
+import {screenKeeper} from './display.js?v=292';
 import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
 import { PatternDeck, Sections, mood } from './motion.js?v=22';
@@ -145,6 +146,14 @@ let lastTrace=-Infinity;
 const win=location.hostname==='patina.local'?window.chrome?.webview:null;
 const mac=location.hostname==='127.0.0.1'?window.webkit?.messageHandlers?.patina:null;
 const host=win||mac;
+const keepDisplay=screenKeeper(window.patinaDisplayControl ? host : null);
+function syncDisplay(){
+  const file=listening?.player;
+  const playing=linked?.playing || (file && !file.paused && !file.ended && !file.error);
+  const listeningLive=listening && !file;
+  const preview=!linked && !listening && mode==='preview' && !paused;
+  keepDisplay(playing || listeningLive || preview);
+}
 let output=null,outputMode='',lastPacket=0,outputError=false,asked=false;
 function receive({data}){
   if(!output)return;
@@ -287,6 +296,7 @@ new ResizeObserver(()=>{
 
 function pauseMotion(value) {
   paused = value;
+  syncDisplay();
   const label = paused ? 'Resume motion' : 'Pause motion';
   $('pause').title = label;
   $('pause').setAttribute('aria-label',label);
@@ -300,6 +310,7 @@ $('shuffle').onclick = () => {
   if (paused) pauseMotion(false);
   if (mode === 'idle') {
     mode = 'preview';
+    syncDisplay();
     if (current.artist === undefined) track({}, '');
     else $('status').textContent = 'Preview';
   }
@@ -369,6 +380,7 @@ function unlink(resume=true) {
     $('stop').hidden = true;
     track({},'');
   }
+  syncDisplay();
 }
 function release() { playlist.reset(); unlink(false); stopAudio(); panel?.render(); coverSearch?.abort(); setColors(previewColors); }
 document.addEventListener('visibilitychange',()=>{
@@ -694,7 +706,7 @@ for(const [cut,name] of Object.entries(styleNames)){
   option.textContent=name;
   option.dataset.form=cut;
   option.onclick=()=>{
-    if(mode==='idle')mode='preview';
+    if(mode==='idle'){mode='preview';syncDisplay()}
     if(paused)pauseMotion(false);
     director.decided=true;
     art.listeningIn=false;
@@ -750,7 +762,7 @@ async function choose(info, url) {
     track({...info,cover:url.startsWith('blob:') ? '' : url}, listening ? 'Live audio' : 'Preview');
     if (paused) pauseMotion(false);
     if (linked) updateStatus();
-    else if (!listening) mode = 'preview';
+    else if (!listening){mode = 'preview';syncDisplay()}
     setColors(colors);
     if(!linked && !listening)regenerate();
     $('library').close();
@@ -1002,7 +1014,7 @@ async function playFile(file,info,entry,autoplay){
   player.onplay=()=>{session.wantsPlay=true;if(session===listening)$('status').textContent=info.id?'Study':'Local file';};
   player.onpause=()=>{if(session===listening)$('status').textContent='Paused';};
   // A local track without artwork keeps its generated palette until track change.
-  player.onerror=()=>{if(session===listening)failEntry(entry,session.wantsPlay)};
+  player.onerror=()=>{if(session===listening){syncDisplay();failEntry(entry,session.wantsPlay)}};
   if(!autoplay){$('status').textContent='Press play';return}
   try{await Promise.all([context.resume(),player.play()]);}
   catch(e){if(session===listening){
@@ -1127,6 +1139,7 @@ function changeVolume(value){
 }
 const stamp=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
 function renderTransport(){
+  syncDisplay();
   signalUI();
   const local=listening?.player;
   $('transport').hidden=!!(listening && !local && !linked);
