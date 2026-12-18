@@ -16,7 +16,7 @@ internal sealed class Updates {
     public sealed class Envelope {public string signature{get;set;} public string payload{get;set;}}
     public sealed class Bundle {public int build{get;set;} public string channel{get;set;} public Dictionary<string,string> files{get;set;}}
     internal readonly Dictionary<string,byte[]> files=new Dictionary<string,byte[]>();
-    int build=1029002;
+    int build=1029003;
     public static Bundle Verify(byte[] data){
         if(data.Length>Limit)throw new InvalidDataException();
         var json=new JavaScriptSerializer{MaxJsonLength=Limit,RecursionLimit=6};

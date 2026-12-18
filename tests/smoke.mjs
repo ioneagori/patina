@@ -5,7 +5,7 @@ const {Artwork}=await import('../web/art.js');
 const {emptyAudio}=await import('../web/audio.js');
 const code=fs.readFileSync(dir+'/app.js','utf8').split('let forceFrame = true;')[1].split('updateBlend(false);')[0]+'updateBlend(false);';
 const html=fs.readFileSync(dir+'/index.html','utf8');
-assert(html.includes('app.js?v=292')&&html.includes('id="strength"'));
+assert(html.includes('app.js?v=293')&&html.includes('id="strength"'));
 const search=html.split('id="library"')[1].split('</dialog>')[0];
 assert(search.includes('id="files"') && search.includes('id="search"'));
 assert(!/id="upload"|type="file"|use a cover image/i.test(search));

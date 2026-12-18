@@ -1,4 +1,4 @@
-import {accelerated} from './particles.js?v=27';
+import {accelerated} from './particles.js?v=293';
 import {Wash} from './wash.js?v=27';
 import {Coverage,dust,grainShape} from './coverage.js?v=25';
 import { Contour } from './contour.js?v=16';
@@ -131,15 +131,22 @@ export class Artwork {
       const factor=hexColors.weights?Math.min(1,218/Math.max(1,l)):1;
       return c.map(n=>Math.max(0,Math.min(255,(l+(n-l)*(accent?1.30:1))*factor)));
     });
-    this.weights=hexColors.weights ? order.map(i=>hexColors.weights[i]) : null;
+    const weights=hexColors.weights ? order.map(i=>hexColors.weights[i]) : null;
+    this.weightGoal=weights;
+    if(instant||!weights||this.weights?.length!==weights.length)this.weights=weights;
     const prev=this.palette;
-    this.palette=next.map((_,i)=>prev[i%prev.length]);
-    this.target=next;this.clearFrame=null;
+    this.palette=next.map((_,i)=>{
+      const p=i*(prev.length-1)/Math.max(1,next.length-1);
+      return blend(prev[Math.floor(p)],prev[Math.ceil(p)],p%1);
+    });
+    this.target=next;
     if(instant){this.palette=next;if(!this.weights)this.inks=pigments(next); }
   }
 
   regenerate(seedNumber) {
-    this.transition = this.grains ? 0 : 1;
+    // Retain the currently visible field, including an interrupted morph.
+    if(this.paths)this.origin.set(this.paths);
+    this.transition = this.paths ? 0 : 1;
     this.seed = seedNumber >>> 0;
     this.design = composition(this.seed);
     this.flow = createNoise3D(randomFrom(this.seed));
@@ -166,6 +173,9 @@ export class Artwork {
     this.bands = new Float32Array(this.columns);
     this.contour.resize(this.canvas.width);
     this.surface = new Float32Array(count*3);
+    this.paths = new Float32Array(count*3);
+    this.origin = new Float32Array(count*3);
+    this.transition=1;
     this.grains = new Float32Array(count * this.perCell * 8);
     const random = randomFrom(this.seed);
     // Each grain persists across changes of shape. Positions and velocities
@@ -210,7 +220,7 @@ export class Artwork {
     // the entire surface. Dynamics drive the currents inside it instead.
     this.quietFor=amplitude>.028?0:this.quietFor+dt;
     if(amplitude>.028)this.awake=true;
-    if(this.quietFor>.32)this.awake=false;
+    if(this.quietFor>.58)this.awake=false;
     this.lift=follow(this.lift,this.awake?1:0,.34,.51);
     this.energy=follow(this.energy,amplitude,.16,.56);
     this.bass=follow(this.bass,audio.bass,.24,.63);
@@ -280,7 +290,12 @@ export class Artwork {
     }
     const previous=this.fall;
     this.fall=clamp(previous+(muted?1.18:-1.04)*dt);
-    if (this.asleep && audio.level < 0.002 && this.target===this.palette && previous===this.fall) return;
+    if(this.asleep && audio.level<.002 && this.target===this.palette && this.weights===this.weightGoal && previous===this.fall)return;
+    if(this.weights && this.weights!==this.weightGoal){
+      const t=1-Math.exp(-dt*1.75);
+      this.weights=this.weights.map((w,i)=>mix(w,this.weightGoal[i],t));
+      if(this.weights.every((w,i)=>Math.abs(w-this.weightGoal[i])<.0005))this.weights=this.weightGoal;
+    }
     if (this.target !== this.palette) {
       const amount = 1 - Math.exp(-dt * 1.38);
       this.palette = this.palette.map((c, i) => blend(c, this.target[i], amount));
@@ -291,18 +306,8 @@ export class Artwork {
     }
     this.listen(audio, dt);
     this.gathering=mix(this.gathering||0,this.listeningIn?1:0,1-Math.exp(-dt/(this.listeningIn ? .24 : .32)));
-    this.asleep = audio.level < 0.002 && this.lift < 0.002 && !this.fall;
-    this.transition = Math.min(1, this.transition + dt / 1.6);
-    if(this.fall>=1){
-      if(previous<1 || this.clearFrame!==this.frame){
-        if(this.gpu){this.gpu.clear(this.dark);this.clearFrame=this.frame;return}
-        new Uint32Array(this.frame.data.buffer).fill(this.dark?0xff000000:0xffffffff);
-        this.ctx.putImageData(this.frame,0,0);
-        this.clearFrame=this.frame;
-      }
-      return;
-    }
-    this.clearFrame=null;
+    this.asleep = audio.level < .002 && (this.lift < .002 || this.fall===1);
+    this.transition=Math.min(1,this.transition+dt/2.15);
     this.render(dt);
 
   }
@@ -318,10 +323,11 @@ export class Artwork {
     const w=frame.width, h=frame.height;
     const boundary=h*(1-(this.barHeight||0)/this.height);
     if(!gpu){if(coverage)coverage.begin(boundary);else this.coverage.print.reset()}
-    const fall=this.fall*this.fall*(2-this.fall);
+    const fall=ramp(this.fall);
     const {airX,airY,sandDepth}=this;
-    const quiet=1-ramp(lift);
-    const bedHeight=Math.min(.28,.148+(this.barHeight||0)/this.height*.38);
+    const quiet=1-ramp(lift)*(1-fall);
+    const settled=ramp((quiet-.74)/.26);
+    const bedHeight=4.5/this.height;
     const bedTop=boundary/h;
     this.sandTime+=dt*lift*(.86+.82*this.intensity+.38*this.high);
     const clock=this.sandTime;
@@ -340,7 +346,7 @@ export class Artwork {
 
     const {lead,drag}=this.contour;
     // Ease the migration into a new shape. The signal remains live throughout.
-    const response=mix(2.35,14.4,ramp(this.transition*1.3));
+    const response=mix(6.2,14.4,ramp(this.transition));
     const damping=Math.exp(-dt*response);
     const change=Math.sin(Math.PI*this.transition)**2;
     const exposure=Math.min(.84,.48+this.gap*design.grain*this.scale*.037);
@@ -354,7 +360,7 @@ export class Artwork {
     // Keep deposited particles at native contrast. Only these two designs
     // have a translucent pigment layer of their own.
     const wash=cut==='liquid' ? .20 : cut==='haze' ? .10 : 0;
-    this.soft=wash ? mix(this.soft,wash*lift,1-Math.exp(-dt*5)) : 0;
+    this.soft=mix(this.soft,wash*lift,1-Math.exp(-dt*3));
     const character=this.character;
     const elasticity=character ? .82+.34*character.sustain+.16*character.mid : 1;
     const p=phase*.73+design.phase;
@@ -381,7 +387,7 @@ export class Artwork {
       const ripple=this.echo(.018+.76*v);
       const tone=this.bands[col];
       const focus=Math.exp(-16*(v-this.pitch)**2);
-      const bank=bedTop+.008+.012*Math.sin(7*u+design.phase)+.006*Math.cos(18*u);
+      const bank=bedTop;
       const cell=u*63, bin=cell|0;
       const bloom=mix(this.contour.spread[bin],this.contour.spread[bin+1],cell-bin);
       const breath=.041*tone+.056*ripple+.047*open*focus;
@@ -674,22 +680,33 @@ export class Artwork {
         const original=1-view*mix(shape+local,.08+.25*t+.043*drift+breath,rising)+lift*this.current.dy*(round?0:.26);
         const focusAmount=this.focusAmount*(1-rising)*lift;
 
-        const center=round ? original : mix(original,topY+usable*((cut==='tide'?.99:.925)-.965*(shape+local)-.04*lens)+lift*this.current.dy*.21,focusAmount);
+        let center=round ? original : mix(original,topY+usable*((cut==='tide'?.99:.925)-.965*(shape+local)-.04*lens)+lift*this.current.dy*.21,focusAmount);
         const band=(round?.38:1)*focusAmount*lens*(.25+.75*arc);
-        const slide=lift*(1-rising)*(sign*dx+(radial?0:(u-.5)*.102)+this.current.dx*(round?0:splitRib ? .064 : .39));
+        let slide=lift*(1-rising)*(sign*dx+(radial?0:(u-.5)*.102)+this.current.dx*(round?0:splitRib ? .064 : .39));
         const softness=bloom*strength;
         const windX=wx+.026*change+scatterGain*(.004*clarity+.006*softness);
         const windY=wy+.055*change+scatterGain*(.014*clarity+.021*softness);
         // Carry colour, depth and transparency through the transition.
         const index=3*(col*rows+row);
-        const adapt=this.transition<1?1-Math.exp(-dt*(3.5+10*this.transition)):1;
+        const adapt=this.transition<1?1-Math.exp(-dt*(1.5+10*this.transition)):1;
         const ink=this.surface[index]=mix(this.surface[index],pigment,adapt);
         const opacity=Math.min(.95,exposure*shade*1.18)*(1-.25*change)*(.82+.18*edge)*(.32+.68*ramp(Math.min(t,1-t)*8));
         const responseSize=this.surface[index+1]=mix(this.surface[index+1],coupling*view*(round?0:cut==="ink"?.18:.055),adapt);
         const density=this.surface[index+2]=mix(this.surface[index+2],opacity,adapt);
         const driftRadius=scatterGain*(.007+.016*softness+.007*this.intensity+.005*clarity);
         const ribbon=.085+.79*t+lean;
-        const pigmentPath=round ? .68*t+.32*ink:mix(ribbon,ink,.17*(1-rising));
+        let pigmentPath=round ? .68*t+.32*ink:mix(ribbon,ink,.17*(1-rising));
+        if(this.transition<1){
+          // Stagger neighbouring strands and ease both ends of their path.
+          const q=clamp((this.transition-.11*u-.08*t)/.81);
+          const ease=q*q*q*(10+q*(6*q-15));
+          center=mix(this.origin[index],center,ease);
+          slide=mix(this.origin[index+1],slide,ease);
+          pigmentPath=mix(this.origin[index+2],pigmentPath,ease);
+        }
+        this.paths[index]=center;
+        this.paths[index+1]=slide;
+        this.paths[index+2]=pigmentPath;
         const depthLag=.69*(1-t)+.06;
         const knot=mesh ? lift*ramp(this.transition*1.6)*(.88-.34*plume) : 0;
         const halo=lift*view*(mesh?.074+.065*(1-arc)+.034*softness+.04*plume:round?.014+.024*t*t:.026+.052*plume+.02*(1-arc));
@@ -740,7 +757,8 @@ export class Artwork {
             }
           }
           const depth=sandDepth[id];
-          const bed=bank-bedHeight*depth+.009*scatter+Math.max(0,weight-.66)*.46;
+          const bed=bank-bedHeight*depth;
+          targetX=mix(targetX,home,quiet);
           const targetY=moving+(bed-moving)*quiet;
           const offsetX = grains[i] - targetX;
           const offsetY = grains[i + 1] - targetY;
@@ -754,7 +772,7 @@ export class Artwork {
           if(fx<0 || px>=w-1)continue;
           const sub=fx-px;
           const dy=(mix(lead[px],lead[px+1],sub)+mix(drag[px],drag[px+1],sub)*(depthLag+.19*weight))*responseSize;
-          const fy=(grains[i+1]-dy+fall*(1.35+.22*weight+.09*direction))*h, py=fy|0;
+          const fy=mix(grains[i+1]-dy,bed,settled)*h, py=fy|0;
           if(fy<0 || py>=h-1)continue;
           const pixel = 4 * (px + py * w);
           // The deposited sand is dense at the base and fades to white above.
@@ -777,13 +795,21 @@ export class Artwork {
       return c.map(v=>Math.max(0,mix(v,l*(1-.15*(l/218)**2)+(v-l)*1.23,this.focusAmount)));
     }):this.palette;
     if(gpu){
-      gpu.draw(this,dt,response,damping,sizeX,sizeY,quiet,fall,bedHeight,ribs,design.mirror?-1:1,this.gathering||0,
-        Math.min(.85,this.soft+this.focusAmount*Math.min(.73,.42+.00016*w)*lift),palette);
+      gpu.draw(this,dt,response,damping,sizeX,sizeY,quiet,settled,bedHeight,ribs,design.mirror?-1:1,this.gathering||0,
+        (1-settled)*Math.min(.85,this.soft+this.focusAmount*Math.min(.73,.42+.00016*w)*lift),palette);
       return;
     }
     if(coverage)coverage.paint(pixels,palette,this.weights);
     this.coverage.print.show(pixels,this.overlay,this.screen,this.dark);
+    if(settled>0){
+      const paper=this.dark?0:255;
+      for(let n=0;n<pixels.length;n+=4){
+        pixels[n]=mix(pixels[n],paper,.90*settled);
+        pixels[n+1]=mix(pixels[n+1],paper,.90*settled);
+        pixels[n+2]=mix(pixels[n+2],paper,.90*settled);
+      }
+    }
     this.ctx.putImageData(frame, 0, 0);
-    this.wash.paint(this.ctx,frame,cut,Math.min(.85,this.soft+this.focusAmount*Math.min(.73,.42+.00016*w)*lift),this.dark);
+    this.wash.paint(this.ctx,frame,cut,(1-settled)*Math.min(.85,this.soft+this.focusAmount*Math.min(.73,.42+.00016*w)*lift),this.dark);
   }
 }

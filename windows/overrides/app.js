@@ -1,3 +1,6 @@
+import {ColourMemory} from './colours.js?v=293';
+import {watchMic} from './microphone.js?v=293';
+const colourMemory=new ColourMemory();
 import {screenKeeper} from './display.js?v=292';
 import {CoverGlow,backgroundInk} from './glow.js?v=20';
 import {SongDirector} from './director.js?v=22';
@@ -7,7 +10,7 @@ import {Queue,links} from './queue.js?v=29';
 import {createSheet} from './sheet.js?v=29';
 const playlist=new Queue();
 let panel;
-import { Artwork, families } from './art.js?v=29';
+import { Artwork, families } from './art.js?v=293';
 import { capture, Meter, emptyAudio, previewAudio } from './audio.js?v=29';
 import { searchCovers, getPalette, automaticCover } from './cover.js?v=21';
 
@@ -335,6 +338,7 @@ function stopAudio() {
   listening = null;
   if (session) {
     clearInterval(session.timer);
+    session.unwatch?.();
     endMatch(session);
     if(session.player){
       session.player.pause();
@@ -384,7 +388,7 @@ function unlink(resume=true) {
 }
 function release() { playlist.reset(); unlink(false); stopAudio(); panel?.render(); coverSearch?.abort(); setColors(previewColors); }
 document.addEventListener('visibilitychange',()=>{
-  if(document.hidden && listening && !listening.player) stopAudio();
+  if(document.hidden && listening && !listening.player && !listening.microphone) stopAudio();
 });
 $('stop').onclick = release;
 window.addEventListener('pagehide', release);
@@ -425,6 +429,7 @@ async function linkedCover(session, info) {
   };
   function apply(result, label) {
     if (signal.aborted || session.manual || linked !== session || session.key !== info.key) return;
+    if(result.cover && label!=='Generated')colourMemory.learn(result.colors);
     setColors(result.colors);
     session.artwork=result.cover;
     if(result.cover)session.entry.info.cover=result.cover;
@@ -558,7 +563,7 @@ function monitor(session) {
   }
   if(session.match && sections.quiet>3200)matchResult(session,null);
   if (change && !session.match && !session.manual) {
-    setColors(mood(profile,sections.index));
+    setColors(session.microphone?colourMemory.next(profile):mood(profile,sections.index));
     regenerate(profile);
     track({title:session.source},'Live colors');
   }
@@ -602,10 +607,25 @@ async function start(source) {
     const sections = new Sections();
     const session = listening = {stream, context, meter, frame:meter.frame, sections,
       device, source:device ? $('device').selectedOptions[0].textContent : source === 'computer' ? 'Computer Audio' : 'External Mic', profile:sections.profile};
+    session.microphone=source==='mic';
     session.useMatch=$('recognition').checked;
     if(session.useMatch && !linked)startMatch(session);
     session.timer = setInterval(() => monitor(session),150);
-    stream.getTracks().forEach(track => track.addEventListener('ended', () => {
+    if(session.microphone){
+      session.unwatch=watchMic(session,{
+        current:()=>listening===session,
+        capture:()=>capture('mic'),
+        replace:fresh=>{
+          const next=new Meter(context,fresh,false);
+          endMatch(session);
+          session.meter.input.disconnect();
+          session.stream.getTracks().forEach(t=>t.stop());
+          Object.assign(session,{stream:fresh,meter:next,frame:next.frame,hasSignal:false,warned:false});
+          if(session.useMatch&&!linked)startMatch(session);
+        },
+        stop:stopAudio,notice:notify
+      });
+    }else stream.getTracks().forEach(track => track.addEventListener('ended', () => {
       if (listening === session) stopAudio();
     },{once:true}));
     $('stop').hidden = false;
@@ -643,7 +663,7 @@ for (const id of ['computer','mic']) {
     $('start').hidden=id==='computer' && !canShare;
     $('guide').textContent = id === 'computer' ?
       'Use a microphone near your speakers or select an audio input for live motion without tab sharing.' :
-      'Play music nearby, then allow microphone access. Choose your preferred microphone in the browser prompt or settings.';
+      'Audio is analyzed locally. The microphone stays on when you switch tabs or minimize Patina. Press Stop or Microphone again to turn it off.';
     if(id==='computer'&&host){
       $('guide').textContent='Analyze sound from other apps on this computer until you stop. Audio stays on this device. No microphone is used.';
       $('start').hidden=false;
@@ -763,6 +783,7 @@ async function choose(info, url) {
     if (paused) pauseMotion(false);
     if (linked) updateStatus();
     else if (!listening){mode = 'preview';syncDisplay()}
+    if(linked)colourMemory.learn(colors);
     setColors(colors);
     if(!linked && !listening)regenerate();
     $('library').close();
@@ -1027,14 +1048,15 @@ function matchResult(session,id){
   if(session!==listening || linked || session.manual)return;
   const item=id && [...studies,...personal].find(t=>t.id===id);
   if(item){
+    if(session.match===id)return;
     session.match=id;
     track(item,'Local match');
-    setColors(item.colors||mood(session.profile,session.sections.index));
+    setColors(item.colors||(session.microphone?colourMemory.next(session.profile):mood(session.profile,session.sections.index)));
     regenerate();
   }else if(session.match){
     session.match=null;
     track({title:session.source},'Live colors');
-    setColors(mood(session.profile,session.sections.index));
+    setColors(session.microphone?colourMemory.next(session.profile):mood(session.profile,session.sections.index));
     regenerate();
   }
 }

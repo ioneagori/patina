@@ -34,6 +34,10 @@ Windows requires Microsoft Edge WebView2 Runtime. These packages have no publish
 
 ## 데이터와 권한 · Privacy
 
+마이크를 켜면 창을 최소화하거나 탭을 바꿔도 연결을 유지합니다. 마이크 버튼을 다시 누르거나 정지 버튼으로 종료하세요. 연결이 끊기면 화면이 보이고 권한이 확인될 때만 재연결을 시도합니다.
+
+Music Link에서 추출한 색상과 비율은 현재 기기의 앱 또는 브라우저에 최대 32세트까지 저장해 마이크 색 조합에 활용합니다. 이 기능에는 음성, 이미지, 곡 제목이나 링크를 저장하지 않습니다.
+
 마이크와 음악 파일의 분석은 기기 안에서 진행합니다. 직접 등록한 곡의 특징, 곡 정보, 색상, 작은 커버는 로컬 저장소에 남습니다. 온라인 링크 재생과 커버 검색 과정에서 해당 서비스에 링크 또는 곡 정보가 전달될 수 있습니다. 맥 앱의 로컬 서버는 127.0.0.1 포트 48716에서 앱과 함께 배포한 정적 파일만 제공합니다.
 
 Audio analysis runs locally. Online players and cover lookup contact YouTube, SoundCloud, MusicBrainz or Cover Art Archive. Use built-in studies or local audio for offline playback.

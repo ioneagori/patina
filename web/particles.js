@@ -21,7 +21,7 @@ void main(){
  vec4 a=param(cell,0),b=param(cell,1),c=param(cell,2);
  vec4 d=param(cell,3),e=param(cell,4),f=param(cell,5);
  float home=grain.x,s=grain.y,r=grain.z,q=grain.w;
- float lift=spring.w,quiet=state.x,fall=state.y;
+ float lift=spring.w,quiet=state.x,settled=state.y;
  vec2 air=texelFetch(signalMap,ivec2(id%1024,0),0).rg;
  vec2 gust=texelFetch(signalMap,ivec2(int(q*1023.),0),0).rg;
  float walk=c.y*(.32+1.22*q*q);
@@ -43,7 +43,8 @@ void main(){
     vec2 point=mix(vec2(x,y),center,e.z);x=point.x;y=point.y;
  }
  vec2 target=vec2(x,y)+f.xy*((q-.5)*lift)+f.zw*(q*q*q*mode.x);
- float bed=e.x-state.z*depth+.009*s+max(0.,q-.66)*.46;
+ float bed=e.x-state.z*depth;
+ target.x=mix(target.x,home,quiet);
  target.y=mix(target.y,bed,quiet);
  vec2 offset=motion.xy-target;
  vec2 delta=(motion.zw+spring.x*offset)*spring.y;
@@ -52,7 +53,7 @@ void main(){
  float px=clamp(position.x*mode.z,0.,mode.z-1.001);
  int i=int(px);
  vec2 wave=mix(texelFetch(signalMap,ivec2(i,1),0).rg,texelFetch(signalMap,ivec2(i+1,1),0).rg,fract(px));
- position.y+=fall*(1.35+.22*q+.09*r)-(wave.r+wave.g*(d.z+.19*q))*d.y;
+ position.y=mix(position.y-(wave.r+wave.g*(d.z+.19*q))*d.y,bed,settled);
  gl_Position=vec4(position*vec2(2.,-2.)+vec2(-1.,1.),0.,1.);
  gl_PointSize=3.;
  float tone=mix(e.y+.053*r+.048*s,.12+.75*depth+e.w+.04*s,quiet);
@@ -123,7 +124,7 @@ const finish=`#version 300 es
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D pigmentMap,weightMap,lightMap;
-uniform vec3 effects;
+uniform vec4 effects;
 uniform vec3 paper;
 in vec2 uv;
 out vec4 color;
@@ -152,7 +153,7 @@ void main(){
  float peak=max(amount.r,max(amount.g,amount.b));
  float dx=uv.x-.52;
  vec3 wash=amount*(.31+.69*exp(-9.*dx*dx))/(1.+1.275*peak);
- color=vec4(rgb+wash*(1.-paper-rgb),1.);
+ color=vec4(mix(rgb+wash*(1.-paper-rgb),paper,.90*effects.w),1.);
 }`;
 
 function program(gl,vs,fs,capture=false){
@@ -294,7 +295,7 @@ class Particles {
      for(let k=0;k<3;k++)colors[4*j+k]=Math.max(0,Math.min(255,Math.round(c[k])));
    }
  }
- draw(art,dt,response,damping,sizeX,sizeY,quiet,fall,bedHeight,ribs,sign,rising,softness,palette){
+ draw(art,dt,response,damping,sizeX,sizeY,quiet,settled,bedHeight,ribs,sign,rising,softness,palette){
    const {gl,canvas,motion,finish,signal,lineWidth}=this;
    const {cut}=art.design;
    this.palette(art,palette);
@@ -312,7 +313,7 @@ class Particles {
    gl.uniform4f(u('scale'),sizeX,sizeY,1/art.width,1/art.height);
    gl.uniform4f(u('mode'),art.lift*(1-rising),art.weights?1:0,canvas.width,sign);
    gl.uniform4f(u('style'),cut==='lattice'?1:0,cut==='prism'?ribs:0,art.coreCount,0);
-   gl.uniform3f(u('state'),quiet,fall,bedHeight);
+   gl.uniform3f(u('state'),quiet,settled,bedHeight);
    gl.uniform1f(u('softness'),cut==='spectral'||cut==='prism'?1:0);
    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
    gl.bindVertexArray(this.vaos[this.index]);
@@ -326,7 +327,7 @@ class Particles {
    gl.uniform1i(finish.u('pigmentMap'),3);gl.uniform1i(finish.u('weightMap'),4);
    gl.uniform1i(finish.u('lightMap'),5);
    gl.uniform3f(finish.u('paper'),paper,paper,paper);
-   gl.uniform3f(finish.u('effects'),art.overlay,art.screen?1:0,(cut==='haze'?2.4:3.8)*softness);
+   gl.uniform4f(finish.u('effects'),art.overlay,art.screen?1:0,(cut==='haze'?2.4:3.8)*softness,settled);
    gl.drawArrays(gl.TRIANGLES,0,3);
    if(this.verify){this.failed=gl.getError()!==gl.NO_ERROR;this.verify=false}
  }
