@@ -1,24 +1,23 @@
 // On-device colour references only. No audio, images, URLs or song IDs.
 const key='patina-colours-v1';
 const clamp=(v,min=0,max=1)=>Math.min(max,Math.max(min,v));
-const sets=[
- '155768 64bcb7 f2d5a7 e67456 25354e',
- '69508f f5aa9c f8ced0 392947 d2b3e3',
- '103f50 2098a3 7bdcbb fcdb79 ec9972',
- '874244 d97e68 fbcf95 c6c585 474737',
- '3147a0 7fbbe6 b7ddd5 f7b8a6 30334f',
- '214940 609478 d3da98 e4ae67 a44d49',
- 'ae385a f6775e f5bc70 3e4568 9aa8d4',
- '293143 6785a6 b7c3cb f4dcb4 c89b6c',
- '826898 ac99da 93d4e6 1c637c e8c9df',
- '54352b bf6d3a eebf6c f5dcbd 698282',
- '204274 337cad 95dcca e4dfaa f89980',
- '582c55 ac447d e391af e7d8b5 91ad93',
- '868c3a bbc773 e4be72 d88451 595640',
- '35455b 62648f b790b3 d7adb3 e9cea7',
- '283e43 408677 82b291 f2e2bb e98c71',
- '392555 764ea3 cb7ea3 f4bc85 f9d6bb'
-].map(row=>({colors:row.split(' ').map(s=>'#'+s),weights:[.34,.26,.19,.13,.08]}));
+// Draw a fresh colour family, a shaded anchor and a pair of related accents.
+// Keep the intervals coherent while varying the root, spread and lightness.
+function generate(random,energy,air,previous){
+  const root=previous==null?360*random():(previous+65+230*random())%360;
+  const direction=random()<.5?-1:1;
+  const spread=direction*(12+random()*34);
+  const accent=direction*(random()<.28?55+random()*26:106+random()*90);
+  const sat=.35+random()*.33+.18*energy;
+  const mid=.37+random()*.17+.08*air;
+  const offsets=[0,spread,-spread*.66,accent,spread*.4,accent-spread*.8];
+  const levels=[mid,mid+.18,mid-.2,mid+.07,.72+.12*random(),mid-.09];
+  const factors=[1,.82,.7,1.14,.52,.9];
+  const colors=offsets.map((offset,i)=>hex(root+offset,
+    clamp(sat*factors[i]+.12*(random()-.5),.2,.92),clamp(levels[i],.18,.84)));
+  const weights=[.33,.23,.17,.12,.09,.06].map(w=>w*(.72+random()*.56));
+  return clean(colors,weights);
+}
 function hsl(c){
   const [r,g,b]=c.slice(1).match(/../g).map(s=>parseInt(s,16)/255);
   const a=Math.max(r,g,b),z=Math.min(r,g,b),d=a-z,l=(a+z)/2;
@@ -55,7 +54,7 @@ export class ColourMemory {
   constructor(storage,random=Math.random){
     this.random=random;
     this.recent=[];
-    this.count=0;
+    this.lastGenerated=false;
     this.saved=[];
     try{
       this.storage=storage??globalThis.localStorage;
@@ -74,9 +73,10 @@ export class ColourMemory {
     const air=clamp(.7*p.brightness+.5*p.high+.17*p.sustain);
     const warm=clamp(.45+.55*(p.bass-p.high)+.28*energy-.32*air);
     const last=this.recent[0];
-    const learned=this.saved.length && (this.count++%3!==2) &&
+    const learned=this.saved.length && (this.lastGenerated||this.random()>=(last ? .68 : .4)) &&
       this.saved.some(s=>s.colors.join()!==last?.id);
-    const pool=learned?this.saved:sets;
+    this.lastGenerated=!learned;
+    const pool=learned?this.saved:Array.from({length:7},()=>generate(this.random,energy,air,last?.hue));
     let best=-Infinity,choice;
     for(const [i,set] of pool.entries()){
       const tone=describe(set),id=set.colors.join();
@@ -91,8 +91,11 @@ export class ColourMemory {
     // Rotate the whole set together so colour intervals survive a change of key.
     const neutral=tone.sat<.055;
     let turn=neutral?(last?.hue??this.random()*360)+137.5-tone.hue:
-      24*(warm-.5)+16*(this.random()-.5);
-    if(last && distance(last.hue,(tone.hue+turn+360)%360)<34)turn+=this.random()<.5?-46:46;
+      24*(warm-.5)+(learned?48:16)*(this.random()-.5);
+    if(last && distance(last.hue,(tone.hue+turn+720)%360)<34){
+      const delta=(tone.hue+turn-last.hue+900)%360-180;
+      turn+=(delta<0?-1:1)*(44+this.random()*35);
+    }
     const hue=(tone.hue+turn+720)%360;
     this.recent.unshift({hue,id});this.recent.length=Math.min(5,this.recent.length);
     const colors=tone.tones.map(([h,s,l],i)=>hex(

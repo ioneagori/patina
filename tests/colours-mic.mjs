@@ -5,15 +5,19 @@ import {Artwork} from '../web/art.js';
 import {emptyAudio,previewAudio} from '../web/audio.js';
 const store={getItem(){return this.value},setItem(k,v){this.value=v}};
 const p=previewAudio(emptyAudio(),1);
-const refs=new ColourMemory(store,()=>.48);
+let seed=107;
+const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/2**32);
+const refs=new ColourMemory(store,random);
 const hues=new Set();
 function verify(colors){
   assert.ok(colors.length>=3&&colors.length<=6);
   assert.ok(colors.every(c=>/^#[a-f0-9]{6}$/.test(c)));
   assert.ok(Math.abs(colors.weights.reduce((a,b)=>a+b)-1)<1e-6);
 }
-for(let i=0;i<16;i++){const colors=refs.next(p);verify(colors);hues.add(colors[0])}
-assert.ok(hues.size>=6);
+for(let i=0;i<500;i++){const colors=refs.next(p);verify(colors);hues.add(colors[0])}
+assert.ok(hues.size>490);
+assert.equal(store.value,undefined);
+console.log('Generated distinct main colours for a constant input:',hues.size,'/ 500');
 const palette=['#2c3645','#beeae0','#f2aa72','#e6576e'];
 palette.weights=[.49,.35,.11,.05];
 palette.title='private name';
@@ -23,6 +27,8 @@ const learned=new ColourMemory(store,()=>.54);
 assert.equal(learned.saved.length,1);
 const cut=learned.next(p);
 verify(cut);assert.equal(cut.length,4);
+assert.equal(learned.next(p).length,6);
+assert.equal(learned.next(p).length,4);
 assert.ok(cut.weights[0]>cut.weights[1]&&cut.weights[3]>.05);
 for(let i=0;i<45;i++)refs.learn(['#'+(0xcab000+i).toString(16)]);
 assert.equal(refs.saved.length,32);
